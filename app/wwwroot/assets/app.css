@@ -1529,7 +1529,11 @@ body.dtp-open { overflow: hidden; }
     /* 记录副行：只留里程与单价，去掉分隔符，靠间距区隔 */
     .log-sub { display: flex; flex-wrap: wrap; gap: 2px 8px; white-space: nowrap; }
     .log-sub .mi { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-    .log-sub .mi-sep, .log-sub .opt { display: none; }
+    .log-sub .mi-sep { display: none; }
+    .log-sub .opt { display: none; }
+    /* 保养 / 停车&违章没有里程单价，副行只剩地点备注，手机端也要保留 */
+    .is-maint .log-sub .opt,
+    .is-extra .log-sub .opt { display: inline; }
 
     /* 月度明细：移动端用卡片行代替宽表格 */
     .desk-only { display: none; }
