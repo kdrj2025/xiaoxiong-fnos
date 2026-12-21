@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "tips",
-        "helpText": "内置精简 PHP 运行时，数据库存放在 appdata/xiaoxiong/data/，升级与卸载均保留数据。默认登录密码 liu1553..，首次进入后请在「车辆管理」页修改密码。"
+        "helpText": "内置精简 PHP 运行时，数据库存放在 appdata/xiaoxiong/data/，升级与卸载均保留数据。默认登录密码 admin123，首次进入后请在「车辆管理」页修改密码。"
       }
     ]
   }

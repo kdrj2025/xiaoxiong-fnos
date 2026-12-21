@@ -10,7 +10,7 @@ if (!defined('APP_BOOT')) {
 }
 
 const AUTH_COOKIE = 'xxyh_auth';
-const AUTH_DEFAULT_PASSWORD = 'liu1553..';
+const AUTH_DEFAULT_PASSWORD = 'admin123';
 const AUTH_TTL = 2592000; // 30 天
 
 /** 取密码哈希；首次启动写入默认密码 */

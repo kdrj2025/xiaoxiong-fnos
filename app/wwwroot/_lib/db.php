@@ -12,7 +12,7 @@ if (!defined('APP_BOOT')) {
 date_default_timezone_set('Asia/Shanghai');
 
 define('APP_ROOT', realpath(__DIR__ . '/..'));
-define('APP_VERSION', '1.1.53');
+define('APP_VERSION', '1.1.54');
 
 /* ---------- 数据目录 ---------- */
 $dataDir = getenv('PHP_WEB_DATA_DIR');

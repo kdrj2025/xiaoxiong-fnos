@@ -27,7 +27,7 @@ chk "未登录流水跳登录" 302 "$(code $B/records.php)"
 
 TOK=$(c -c "$JAR" "$B/login.php" | grep -oE 'name="csrf" value="[^"]+"' | sed -E 's/.*value="([^"]+)".*/\1/')
 has "错误密码被拒" "密码不正确" "$(c -b "$JAR" -c "$JAR" -d "csrf=$TOK" -d "password=bad" -d "next=index.php" $B/login.php)"
-chk "正确密码登录 302" 302 "$(c -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' -d "csrf=$TOK" -d "password=liu1553.." -d "next=index.php" $B/login.php)"
+chk "正确密码登录 302" 302 "$(c -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' -d "csrf=$TOK" -d "password=admin123" -d "next=index.php" $B/login.php)"
 
 echo "== 登录后页面 =="
 for p in index.php records.php income.php stats.php cars.php export.php; do
