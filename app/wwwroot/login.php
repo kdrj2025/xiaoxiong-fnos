@@ -49,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="assets/app.css?v=<?= APP_VERSION ?>">
+<link rel="stylesheet" href="assets/app.css?v=<?= asset_ver('assets/app.css') ?>">
 </head>
 <body>
 <div class="app login-wrap">

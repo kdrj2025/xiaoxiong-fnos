@@ -103,7 +103,7 @@ function page_start(string $title, string $active, ?array $car, array $cars): vo
     } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="assets/app.css?v=<?= APP_VERSION ?>">
+<link rel="stylesheet" href="assets/app.css?v=<?= asset_ver('assets/app.css') ?>">
 </head>
 <body>
 <div class="app">
@@ -192,7 +192,7 @@ function page_end(): void
 <?php if (in_array($active, ['home', 'stats'], true)): ?>
 <script src="assets/echarts.min.js"></script>
 <?php endif; ?>
-<script src="assets/app.js?v=<?= APP_VERSION ?>"></script>
+<script src="assets/app.js?v=<?= asset_ver('assets/app.js') ?>"></script>
 </body>
 </html>
 <?php

@@ -7,6 +7,17 @@ if (!defined('APP_BOOT')) {
     exit('Not Found');
 }
 
+/**
+ * 静态资源版本键：取文件修改时间，文件一更新就自动打破浏览器缓存。
+ * 与对外展示的 APP_VERSION 解耦，不占用版本号。
+ */
+function asset_ver(string $rel): string
+{
+    $f = APP_ROOT . '/' . ltrim($rel, '/');
+    $t = @filemtime($f);
+    return $t ? (string)$t : APP_VERSION;
+}
+
 /* ================= 车辆 ================= */
 function cars_all(): array
 {
