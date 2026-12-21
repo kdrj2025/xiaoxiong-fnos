@@ -1,0 +1,3 @@
+#!/bin/bash
+# 卸载：保留 appdata 里的数据库文件
+exit 0

@@ -1,0 +1,129 @@
+#!/bin/bash
+# 小熊油耗 - 启动/停止/状态管理
+# 监听 0.0.0.0:8091，内置精简 PHP 二进制（x86_64）
+#
+# 目录约定：
+#   ${TRIM_APPDEST}/wwwroot/  应用网页文件（包内，升级覆盖）
+#   ${TRIM_PKGVAR}/data/      SQLite 数据库（持久化，升级/卸载不丢）
+# 环境变量注入：
+#   PHP_WEB_DATA_DIR  数据库目录（由 db.php 读取）
+
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+APP_DIR="${TRIM_APPDEST}"
+
+WEBROOT="${APP_DIR}/wwwroot"
+DATA_DIR="${TRIM_PKGVAR}/data"
+ROUTER="${APP_DIR}/router.php"
+PHP_INI="${APP_DIR}/php.ini"
+PORT="${web_port:-8091}"
+
+log_msg() { echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"; }
+check_process() { local pid="$1"; kill -0 "$pid" 2>/dev/null; }
+
+# 日志轮转：超过 2MB 自动把旧日志改名 .old 并开新日志
+rotate_log() {
+    if [ -f "$LOG_FILE" ]; then
+        local size
+        size="$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)"
+        if [ "$size" -gt 2097152 ]; then
+            mv -f "$LOG_FILE" "${LOG_FILE}.old" 2>/dev/null || true
+            : > "$LOG_FILE"
+            log_msg "日志超过 2MB，已轮转为 app.log.old"
+        fi
+    fi
+}
+
+select_php_bin() {
+    local arch; arch="$(uname -m)"
+    case "$arch" in
+        x86_64|amd64)  echo "${APP_DIR}/bin/php-x86_64" ;;
+        *)              echo "" ;;
+    esac
+}
+
+# curl 扩展：优先加载包内 bin/extensions/curl.so
+# 先做一次加载测试，成功才启用；系统缺 libcurl/libssl 时自动跳过，不影响服务启动
+PHP_EXT_ARGS=""
+setup_php_extends() {
+    local php_bin="$1"
+    local curl_so="${APP_DIR}/bin/extensions/curl.so"
+    PHP_EXT_ARGS=""
+    if [ ! -f "$curl_so" ]; then return 0; fi
+    if "$php_bin" -n -d extension="$curl_so" -r 'exit(function_exists("curl_init")?0:1);' >/dev/null 2>&1; then
+        PHP_EXT_ARGS="-d extension=${curl_so}"
+        log_msg "curl 扩展已启用"
+    else
+        log_msg "WARN: curl.so 加载失败（可能缺少 libcurl/libssl），本次跳过 curl"
+    fi
+}
+
+status_app() {
+    if [ -f "$PID_FILE" ]; then
+        local pid; pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+        if [ -n "$pid" ] && check_process "$pid"; then return 0; fi
+        rm -f "$PID_FILE"
+    fi
+    return 1
+}
+
+start_app() {
+    if status_app; then return 0; fi
+    # 端口必须是 1-65535 的数字，否则给出明确提示（避免只显示"启动失败"）
+    case "$PORT" in
+        ''|*[!0-9]*)
+            echo "端口配置无效：${PORT}（必须是 1-65535 的数字）" > "$TRIM_TEMP_LOGFILE"
+            exit 1 ;;
+    esac
+    if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
+        echo "端口配置无效：${PORT}（必须是 1-65535 的数字）" > "$TRIM_TEMP_LOGFILE"
+        exit 1
+    fi
+    mkdir -p "$TRIM_PKGVAR" 2>/dev/null || true
+    rotate_log
+    log_msg "Starting xiaoxiong: port=${PORT} wwwroot=${WEBROOT} data=${DATA_DIR}"
+
+    local php_bin; php_bin="$(select_php_bin)"
+    if [ -z "$php_bin" ] || [ ! -x "$php_bin" ]; then
+        echo "不支持的 CPU 架构或 PHP 二进制缺失: $(uname -m)" > "$TRIM_TEMP_LOGFILE"
+        log_msg "ERROR: unsupported arch or missing php binary"
+        exit 1
+    fi
+
+    # 确保数据目录存在（网页文件随包安装在 APP_DIR/wwwroot）
+    mkdir -p "$DATA_DIR"
+
+    # 启用 curl 扩展（失败自动跳过）
+    setup_php_extends "$php_bin"
+
+    cd "$WEBROOT" || exit 1
+    PHP_WEB_DATA_DIR="$DATA_DIR" "$php_bin" -c "$PHP_INI" $PHP_EXT_ARGS -S "0.0.0.0:${PORT}" "$ROUTER" >> "$LOG_FILE" 2>&1 &
+    echo "$!" > "$PID_FILE"
+    sleep 1
+    if ! status_app; then
+        echo "PHP 服务启动失败，请查看日志: $LOG_FILE" > "$TRIM_TEMP_LOGFILE"
+        exit 1
+    fi
+    log_msg "started pid=$(cat "$PID_FILE") php=$("$php_bin" -r 'echo PHP_VERSION;')"
+}
+
+stop_app() {
+    log_msg "Stopping xiaoxiong..."
+    if [ ! -f "$PID_FILE" ]; then return 0; fi
+    local pid; pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+    if [ -z "$pid" ] || ! check_process "$pid"; then
+        rm -f "$PID_FILE"; return 0
+    fi
+    kill -TERM "$pid" 2>> "$LOG_FILE" || true
+    local count=0
+    while check_process "$pid" && [ "$count" -lt 10 ]; do sleep 1; count=$((count+1)); done
+    if check_process "$pid"; then kill -KILL "$pid" 2>> "$LOG_FILE" || true; fi
+    rm -f "$PID_FILE"
+}
+
+case "$1" in
+    start)  start_app ;;
+    stop)   stop_app ;;
+    status) status_app && exit 0 || exit 3 ;;
+    *) echo "Unknown command: $1" > "$TRIM_TEMP_LOGFILE"; exit 1 ;;
+esac

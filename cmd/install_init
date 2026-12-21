@@ -1,0 +1,5 @@
+#!/bin/bash
+# 全新安装：创建持久化数据目录
+PKG="${TRIM_PKGVAR}"
+mkdir -p "${PKG}/data"
+exit 0
