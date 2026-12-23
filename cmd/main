@@ -16,10 +16,13 @@ WEBROOT="${APP_DIR}/wwwroot"
 DATA_DIR="${TRIM_PKGVAR}/data"
 ROUTER="${APP_DIR}/router.php"
 PHP_INI="${APP_DIR}/php.ini"
-PORT="${web_port:-8091}"
+PORT="${TRIM_SERVICE_PORT:-${web_port:-8091}}"
 
 log_msg() { echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"; }
 check_process() { local pid="$1"; kill -0 "$pid" 2>/dev/null; }
+
+# 探测本机端口是否真正在监听（进程活着但 socket 没绑上时能兜底）
+port_listening() { local p="$1"; (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null && { exec 3>&3 3<&3; return 0; } || return 1; }
 
 # 日志轮转：超过 2MB 自动把旧日志改名 .old 并开新日志
 rotate_log() {
@@ -101,10 +104,16 @@ start_app() {
     echo "$!" > "$PID_FILE"
     sleep 1
     if ! status_app; then
-        echo "PHP 服务启动失败，请查看日志: $LOG_FILE" > "$TRIM_TEMP_LOGFILE"
+        echo "PHP 服务启动失败（进程已退出），请查看日志: $LOG_FILE" > "$TRIM_TEMP_LOGFILE"
+        log_msg "ERROR: php process exited after start"
         exit 1
     fi
-    log_msg "started pid=$(cat "$PID_FILE") php=$("$php_bin" -r 'echo PHP_VERSION;')"
+    if ! port_listening "$PORT"; then
+        echo "PHP 进程已启动，但端口 ${PORT} 未在监听（可能被占用或绑定失败），请查看日志: $LOG_FILE" > "$TRIM_TEMP_LOGFILE"
+        log_msg "ERROR: pid alive but port ${PORT} not listening"
+        exit 1
+    fi
+    log_msg "started pid=$(cat "$PID_FILE") port=${PORT} php=$("$php_bin" -r 'echo PHP_VERSION;')"
 }
 
 stop_app() {
