@@ -1,8 +1,7 @@
 <?php
 /**
- * 小熊油耗 · 数据层
- * 纯 PDO，默认 SQLite；配置 _lib/db-config.php 后可用 MariaDB / MySQL。
- * SQLite 文件位置优先取 PHP_WEB_DATA_DIR（NAS 注入），否则取站点同级 data/。
+ * 小熊油耗 · 数据层（MySQL / MariaDB 版）
+ * 纯 PDO：站点根目录 _lib/db-config.php 必须存在并填好连接信息（库名 xiaoxiong）。
  */
 if (!defined('APP_BOOT')) {
     http_response_code(404);
@@ -12,33 +11,16 @@ if (!defined('APP_BOOT')) {
 date_default_timezone_set('Asia/Shanghai');
 
 define('APP_ROOT', realpath(__DIR__ . '/..'));
-define('APP_VERSION', '1.1.56');
-
-/* ---------- 数据目录 ----------
- * SQLite 文件放在这里（默认站点同级 data/，NAS 上由 PHP_WEB_DATA_DIR 指到 appdata）。
- * 用 MariaDB/MySQL 时不在这里放任何文件。
- */
-$dataDir = getenv('PHP_WEB_DATA_DIR');
-if ($dataDir === false || $dataDir === '') {
-    $dataDir = getenv('PHP_DATA_DIR');
-}
-if ($dataDir === false || $dataDir === '') {
-    $dataDir = APP_ROOT . '/data';
-}
-$dataDir = rtrim($dataDir, '/');
-define('DATA_DIR', $dataDir);
-define('DB_FILE', $dataDir . '/xiaoxiong.sqlite');
-define('DB_FILE_LEGACY', $dataDir . '/xiaoxiong.db');
+define('APP_VERSION', '1.1.57');
 
 /* ---------- 不使用 session ----------
  * 单人自用，表单令牌由安装密钥推导（存在 settings 表里），提示信息用一次性 Cookie。
  * 这样 PHP 不会在数据目录或 /tmp 里生成任何 sessions 文件夹与 sess_* 文件。
  */
 
-/* ---------- 数据库配置 ----------
- * 默认 SQLite，零配置。
- * 要用 MariaDB / MySQL：把 _lib/db-config.example.php 复制为 _lib/db-config.php 并填好连接信息；
- * 也可以用环境变量 XX_DB_HOST / XX_DB_PORT / XX_DB_NAME / XX_DB_USER / XX_DB_PASS 覆盖（填了 XX_DB_HOST 就启用）。
+/* ---------- 数据库配置（必填） ----------
+ * 把 _lib/db-config.example.php 复制为 _lib/db-config.php 并填好：host / port / name / user / pass。
+ * 也可以用环境变量 XX_DB_HOST / XX_DB_PORT / XX_DB_NAME / XX_DB_USER / XX_DB_PASS 提供连接信息。
  */
 function db_config(): array
 {
@@ -46,7 +28,14 @@ function db_config(): array
     if ($cfg !== null) {
         return $cfg;
     }
-    $cfg = ['driver' => 'sqlite'];
+    $cfg = [
+        'driver' => 'mysql',
+        'host'   => '',
+        'port'   => 3306,
+        'name'   => '',
+        'user'   => '',
+        'pass'   => '',
+    ];
     $file = __DIR__ . '/db-config.php';
     if (is_file($file)) {
         $j = include $file;
@@ -59,20 +48,15 @@ function db_config(): array
         $v = getenv($env);
         if ($v !== false && $v !== '') {
             $cfg[$k] = $v;
-            if ($k === 'host') {
-                $cfg['driver'] = 'mysql';
-            }
         }
     }
-    if (($cfg['driver'] ?? '') === 'mysql' && trim((string)($cfg['host'] ?? '')) === '') {
-        $cfg['driver'] = 'sqlite';
-    }
+    $cfg['driver'] = 'mysql';
     return $cfg;
 }
 
 function db_is_mysql(): bool
 {
-    return (db_config()['driver'] ?? '') === 'mysql';
+    return true;
 }
 
 /* ---------- 连接 ---------- */
@@ -82,39 +66,7 @@ function db(): PDO
     if ($pdo instanceof PDO) {
         return $pdo;
     }
-    if (db_is_mysql()) {
-        $pdo = db_connect_mysql();
-    } else {
-        $pdo = db_connect_sqlite();
-    }
-    return $pdo;
-}
-
-function db_connect_sqlite(): PDO
-{
-    if (!is_dir(DATA_DIR)) {
-        @mkdir(DATA_DIR, 0775, true);
-    }
-    // 旧版本（1.0.0/1.0.1）用的是 xiaoxiong.db，这里自动改名迁移，数据不丢
-    if (!file_exists(DB_FILE) && is_file(DB_FILE_LEGACY)) {
-        @rename(DB_FILE_LEGACY, DB_FILE);
-        if (is_file(DB_FILE_LEGACY . '-wal')) @rename(DB_FILE_LEGACY . '-wal', DB_FILE . '-wal');
-        if (is_file(DB_FILE_LEGACY . '-shm')) @rename(DB_FILE_LEGACY . '-shm', DB_FILE . '-shm');
-    }
-    $new = !file_exists(DB_FILE);
-    $pdo = new PDO('sqlite:' . DB_FILE, null, null, [
-        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES   => false,
-    ]);
-    $pdo->exec('PRAGMA journal_mode = WAL');
-    $pdo->exec('PRAGMA foreign_keys = ON');
-    $pdo->exec('PRAGMA busy_timeout = 5000');
-    db_schema_sqlite($pdo);
-    if ($new) {
-        db_seed($pdo);
-    }
-    return $pdo;
+    return $pdo = db_connect_mysql();
 }
 
 /** 数据库层致命错误：页面可能已经输出了一部分，所以只在还没发头时才设 500，并输出一个能看见的中文提示块 */
@@ -132,8 +84,11 @@ function db_fatal(string $msg): void
 function db_connect_mysql(): PDO
 {
     $c = db_config();
+    if (trim((string)$c['host']) === '' || trim((string)$c['name']) === '' || trim((string)$c['user']) === '') {
+        db_fatal('缺少数据库配置：请在 _lib/ 目录下把 db-config.example.php 复制为 db-config.php，并填写 host、port、name、user、pass 后刷新。');
+    }
     if (!extension_loaded('pdo_mysql')) {
-        db_fatal('当前 PHP 没有加载 pdo_mysql 扩展，无法连接 MariaDB/MySQL。请到主机的 PHP 设置里启用 pdo_mysql（nd），或删除 _lib/db-config.php 退回 SQLite。');
+        db_fatal('当前 PHP 没有加载 pdo_mysql 扩展，无法连接 MariaDB/MySQL。请在主机的 PHP 设置里启用 pdo_mysql（nd）。');
     }
     $port = (int)($c['port'] ?? 3306);
     if ($port <= 0) {
@@ -153,119 +108,12 @@ function db_connect_mysql(): PDO
     // 本项目的分组统计按聚合值排序，放宽 ONLY_FULL_GROUP_BY（MariaDB/MySQL 5.7+ 默认开启）
     $pdo->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ENGINE_SUBSTITUTION'");
     db_schema_mysql($pdo);
-    db_migrate_from_sqlite($pdo);
     return $pdo;
 }
 
 /* ---------- 建表 ---------- */
-function db_schema_sqlite(PDO $pdo): void
-{
-    $pdo->exec("CREATE TABLE IF NOT EXISTS cars (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        model TEXT NOT NULL DEFAULT '',
-        fuel_type TEXT NOT NULL DEFAULT '92#汽油',
-        tank REAL NOT NULL DEFAULT 0,
-        battery REAL NOT NULL DEFAULT 0,
-        note TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL
-    )");
-
-    $pdo->exec("CREATE TABLE IF NOT EXISTS records (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        car_id INTEGER NOT NULL,
-        kind TEXT NOT NULL DEFAULT 'fuel',
-        rdate TEXT NOT NULL,
-        rtime TEXT NOT NULL DEFAULT '',
-        odo REAL NOT NULL DEFAULT 0,
-        liters REAL NOT NULL DEFAULT 0,
-        price REAL NOT NULL DEFAULT 0,
-        amount REAL NOT NULL DEFAULT 0,
-        discount REAL NOT NULL DEFAULT 0,
-        is_full INTEGER NOT NULL DEFAULT 1,
-        low_light INTEGER NOT NULL DEFAULT 0,
-        station TEXT NOT NULL DEFAULT '',
-        fuel_type TEXT NOT NULL DEFAULT '',
-        note TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL,
-        FOREIGN KEY (car_id) REFERENCES cars(id) ON DELETE CASCADE
-    )");
-
-    // 老库补列：1.1.16 起区分「加油 / 保养」，历史记录一律算加油
-    $cols = $pdo->query("PRAGMA table_info(records)")->fetchAll();
-    $hasKind = false;
-    foreach ($cols as $c) {
-        if (($c['name'] ?? '') === 'kind') { $hasKind = true; break; }
-    }
-    if (!$hasKind) {
-        $pdo->exec("ALTER TABLE records ADD COLUMN kind TEXT NOT NULL DEFAULT 'fuel'");
-    }
-
-    // 老库补列：1.1.31 起记录加油前油量警告灯是否已亮（只做标记，不参与油耗计算）
-    $recCols = $pdo->query("PRAGMA table_info(records)")->fetchAll();
-    $hasLow = false;
-    foreach ($recCols as $c) {
-        if (($c['name'] ?? '') === 'low_light') { $hasLow = true; break; }
-    }
-    if (!$hasLow) {
-        $pdo->exec("ALTER TABLE records ADD COLUMN low_light INTEGER NOT NULL DEFAULT 0");
-    }
-
-    // 老库补列：1.1.32 起加油时间可精确到时分（只存 HH:MM，老记录留空）
-    $hasTime = false;
-    foreach ($recCols as $c) {
-        if (($c['name'] ?? '') === 'rtime') { $hasTime = true; break; }
-    }
-    if (!$hasTime) {
-        $pdo->exec("ALTER TABLE records ADD COLUMN rtime TEXT NOT NULL DEFAULT ''");
-    }
-
-    // 老库补列：1.1.22 起车辆可记电池容量（纯电 / 油电混合用），单位 kWh
-    $carCols = $pdo->query("PRAGMA table_info(cars)")->fetchAll();
-    $hasBattery = false;
-    foreach ($carCols as $c) {
-        if (($c['name'] ?? '') === 'battery') { $hasBattery = true; break; }
-    }
-    if (!$hasBattery) {
-        $pdo->exec("ALTER TABLE cars ADD COLUMN battery REAL NOT NULL DEFAULT 0");
-    }
-
-    $pdo->exec("CREATE TABLE IF NOT EXISTS settings (
-        skey TEXT PRIMARY KEY,
-        sval TEXT NOT NULL
-    )");
-
-    // 1.1.29 顺风车收入：单独一张表，不混进加油记录的利润口径
-    $pdo->exec("CREATE TABLE IF NOT EXISTS incomes (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        car_id INTEGER NOT NULL,
-        rdate TEXT NOT NULL,
-        rtime TEXT NOT NULL DEFAULT '',
-        platform TEXT NOT NULL DEFAULT '',
-        amount REAL NOT NULL DEFAULT 0,
-        note TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL,
-        FOREIGN KEY (car_id) REFERENCES cars(id) ON DELETE CASCADE
-    )");
-
-    // 老库补列：1.1.37 起收入也能记到时分
-    $incCols = $pdo->query("PRAGMA table_info(incomes)")->fetchAll();
-    $hasIncTime = false;
-    foreach ($incCols as $c) {
-        if (($c['name'] ?? '') === 'rtime') { $hasIncTime = true; break; }
-    }
-    if (!$hasIncTime) {
-        $pdo->exec("ALTER TABLE incomes ADD COLUMN rtime TEXT NOT NULL DEFAULT ''");
-    }
-
-    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_records_car_odo ON records(car_id, odo)");
-    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_records_car_date ON records(car_id, rdate)");
-    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_incomes_car_date ON incomes(car_id, rdate)");
-}
-
-/** MariaDB / MySQL 建表：与 SQLite 版字段一一对应。
- *  数值列用 DOUBLE（PDO 返回浮点，和 SQLite 的 REAL 一致）；日期列用 DATE / DATETIME。
- *  如果已经用 xiaoxiong-mysql-import.sql 导入过数据，这些 CREATE 会被跳过。 */
+/** MariaDB / MySQL 建表（库名默认 xiaoxiong）。
+ *  数值列用 DOUBLE；日期列用 DATE / DATETIME。已存在的表不会被改动。 */
 function db_schema_mysql(PDO $pdo): void
 {
     $pdo->exec("CREATE TABLE IF NOT EXISTS cars (
@@ -341,13 +189,8 @@ function db_setting_raw(PDO $pdo, string $key): ?string
 
 function db_setting_raw_set(PDO $pdo, string $key, string $val): void
 {
-    if (db_is_mysql()) {
-        $pdo->prepare("INSERT INTO settings (skey, sval) VALUES (?, ?) ON DUPLICATE KEY UPDATE sval = VALUES(sval)")
-            ->execute([$key, $val]);
-    } else {
-        $pdo->prepare("INSERT OR REPLACE INTO settings (skey, sval) VALUES (?, ?)")
-            ->execute([$key, $val]);
-    }
+    $pdo->prepare("INSERT INTO settings (skey, sval) VALUES (?, ?) ON DUPLICATE KEY UPDATE sval = VALUES(sval)")
+        ->execute([$key, $val]);
 }
 
 /** 首次使用：给一辆默认车，并把 current_car 指过去 */
@@ -357,63 +200,6 @@ function db_seed(PDO $pdo): void
         ->execute(['我的车', '', '92#汽油', 50, '', date('Y-m-d H:i:s')]);
     $carId = (int)$pdo->lastInsertId();
     db_setting_raw_set($pdo, 'current_car', (string)$carId);
-}
-
-/* ---------- SQLite → MariaDB/MySQL 一次性迁移 ----------
- * 切换到 MariaDB 后第一次连接时，如果库里还没有数据、而旧 SQLite 文件里有，就整表搬过来。
- * 旧文件保留不删。已经用 xiaoxiong-mysql-import.sql 手工导入过的库不会被覆盖。 */
-function db_migrate_from_sqlite(PDO $pdo): void
-{
-    $st = $pdo->prepare("SELECT sval FROM settings WHERE skey = 'sqlite_migrated'");
-    $st->execute();
-    if ($st->fetchColumn() !== false) {
-        return;
-    }
-    if (!is_file(DB_FILE)) {
-        db_setting_raw_set($pdo, 'sqlite_migrated', '1');
-        return;
-    }
-    try {
-        $hasData = (int)$pdo->query("SELECT COUNT(*) FROM records")->fetchColumn() > 0
-            || (int)$pdo->query("SELECT COUNT(*) FROM incomes")->fetchColumn() > 0
-            || (int)$pdo->query("SELECT COUNT(*) FROM cars")->fetchColumn() > 1;
-        if ($hasData) {
-            // MariaDB 里已经有内容，不覆盖，避免把新数据冲掉
-            db_setting_raw_set($pdo, 'sqlite_migrated', '1');
-            return;
-        }
-        $old = new PDO('sqlite:' . DB_FILE, null, null, [
-            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
-        $copy = function (string $table, array $cols) use ($pdo, $old): void {
-            $rows = $old->query("SELECT " . implode(',', $cols) . " FROM $table ORDER BY id")->fetchAll();
-            if (!$rows) {
-                return;
-            }
-            $pdo->beginTransaction();
-            $pdo->exec("DELETE FROM $table");
-            $st = $pdo->prepare("INSERT INTO $table (" . implode(',', $cols) . ") VALUES (" . rtrim(str_repeat('?,', count($cols)), ',') . ")");
-            foreach ($rows as $r) {
-                $st->execute(array_values($r));
-            }
-            $pdo->commit();
-        };
-        $copy('cars', ['id', 'name', 'model', 'fuel_type', 'tank', 'battery', 'note', 'created_at']);
-        $copy('records', ['id', 'car_id', 'kind', 'rdate', 'rtime', 'odo', 'liters', 'price', 'amount', 'discount', 'is_full', 'low_light', 'station', 'fuel_type', 'note', 'created_at']);
-        $copy('incomes', ['id', 'car_id', 'rdate', 'rtime', 'platform', 'amount', 'note', 'created_at']);
-        foreach ($old->query("SELECT skey, sval FROM settings") as $r) {
-            db_setting_raw_set($pdo, (string)$r['skey'], (string)$r['sval']);
-        }
-        db_setting_raw_set($pdo, 'sqlite_migrated', '1');
-        db_setting_raw_set($pdo, 'migrated_at', date('Y-m-d H:i:s'));
-    } catch (Throwable $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        // 迁移失败不影响使用：记下原因，库是空的，可以稍后用 xiaoxiong-mysql-import.sql 手工导入
-        db_setting_raw_set($pdo, 'sqlite_migrated', 'error:' . $e->getMessage());
-    }
 }
 
 /* ---------- 基础工具 ---------- */

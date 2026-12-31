@@ -4,9 +4,9 @@
 #
 # 目录约定：
 #   ${TRIM_APPDEST}/wwwroot/  应用网页文件（包内，升级覆盖）
-#   ${TRIM_PKGVAR}/data/      SQLite 数据库（持久化，升级/卸载不丢）
+#   ${TRIM_PKGVAR}/data/      数据目录（日志轮转等；数据库在 MySQL/MariaDB 的 xiaoxiong 库里）
 # 环境变量注入：
-#   PHP_WEB_DATA_DIR  数据库目录（由 db.php 读取）
+#   XX_DB_HOST / XX_DB_PORT / XX_DB_NAME / XX_DB_USER / XX_DB_PASS  可覆盖 _lib/db-config.php
 
 LOG_FILE="${TRIM_PKGVAR}/app.log"
 PID_FILE="${TRIM_PKGVAR}/app.pid"
@@ -45,19 +45,30 @@ select_php_bin() {
     esac
 }
 
-# curl 扩展：优先加载包内 bin/extensions/curl.so
-# 先做一次加载测试，成功才启用；系统缺 libcurl/libssl 时自动跳过，不影响服务启动
+# 外挂扩展：优先加载包内 bin/extensions/{mysqlnd,pdo_mysql,curl}.so（mysqlnd 必须在 pdo_mysql 之前）
+# 先做一次加载测试，成功才启用；缺系统库时自动跳过，不影响服务启动
 PHP_EXT_ARGS=""
 setup_php_extends() {
     local php_bin="$1"
-    local curl_so="${APP_DIR}/bin/extensions/curl.so"
+    local ext_dir="${APP_DIR}/bin/extensions"
     PHP_EXT_ARGS=""
-    if [ ! -f "$curl_so" ]; then return 0; fi
-    if "$php_bin" -n -d extension="$curl_so" -r 'exit(function_exists("curl_init")?0:1);' >/dev/null 2>&1; then
-        PHP_EXT_ARGS="-d extension=${curl_so}"
-        log_msg "curl 扩展已启用"
-    else
-        log_msg "WARN: curl.so 加载失败（可能缺少 libcurl/libssl），本次跳过 curl"
+    if [ -f "${ext_dir}/mysqlnd.so" ] && [ -f "${ext_dir}/pdo_mysql.so" ]; then
+        if "$php_bin" -n -d extension="${ext_dir}/mysqlnd.so" -d extension="${ext_dir}/pdo_mysql.so" \
+                -r 'exit(extension_loaded("pdo_mysql")?0:1);' >/dev/null 2>&1; then
+            PHP_EXT_ARGS="-d extension=${ext_dir}/mysqlnd.so -d extension=${ext_dir}/pdo_mysql.so"
+            log_msg "mysqlnd / pdo_mysql 扩展已启用"
+        else
+            log_msg "WARN: mysqlnd.so / pdo_mysql.so 加载失败，本次跳过"
+        fi
+    fi
+    local curl_so="${ext_dir}/curl.so"
+    if [ -f "$curl_so" ]; then
+        if "$php_bin" -n ${PHP_EXT_ARGS} -d extension="$curl_so" -r 'exit(function_exists("curl_init")?0:1);' >/dev/null 2>&1; then
+            PHP_EXT_ARGS="${PHP_EXT_ARGS} -d extension=${curl_so}"
+            log_msg "curl 扩展已启用"
+        else
+            log_msg "WARN: curl.so 加载失败（可能缺少 libcurl/libssl），本次跳过 curl"
+        fi
     fi
 }
 
@@ -84,7 +95,7 @@ start_app() {
     fi
     mkdir -p "$TRIM_PKGVAR" 2>/dev/null || true
     rotate_log
-    log_msg "Starting xiaoxiong: port=${PORT} wwwroot=${WEBROOT} data=${DATA_DIR}"
+    log_msg "Starting xiaoxiong: port=${PORT} wwwroot=${WEBROOT}"
 
     local php_bin; php_bin="$(select_php_bin)"
     if [ -z "$php_bin" ] || [ ! -x "$php_bin" ]; then
@@ -93,7 +104,7 @@ start_app() {
         exit 1
     fi
 
-    # 确保数据目录存在（网页文件随包安装在 APP_DIR/wwwroot）
+    # 确保运行时数据目录存在（网页文件随包安装在 APP_DIR/wwwroot）
     mkdir -p "$DATA_DIR"
 
     # 启用 curl 扩展（失败自动跳过）

@@ -4,8 +4,9 @@
 APP="$1"
 PORT="${2:-8151}"
 PHP_BIN="$APP/app/bin/php-x86_64"
+EXT_DIR="$APP/app/bin/extensions"
 T=/tmp/xiaoxiong-test
-rm -rf "$T"; mkdir -p "$T/data"
+rm -rf "$T"; mkdir -p "$T"
 JAR="$T/cookies.txt"
 pass=0; fail=0
 c() { curl --noproxy '*' --max-time 10 -s "$@"; }
@@ -13,9 +14,25 @@ chk() { if [ "$2" = "$3" ]; then pass=$((pass+1)); echo "PASS $1 => $3"; else fa
 has() { if printf '%s' "$3" | grep -qE -- "$2"; then pass=$((pass+1)); echo "PASS $1 => $2"; else fail=$((fail+1)); echo "FAIL $1 expected~[$2] got=[$3]"; fi; }
 code() { c -o /dev/null -w '%{http_code}' "$@"; }
 
+# MySQL / MariaDB 连接（必需，可用环境变量覆盖）
+export XX_DB_HOST="${XX_DB_HOST:-127.0.0.1}"
+export XX_DB_PORT="${XX_DB_PORT:-3306}"
+export XX_DB_NAME="${XX_DB_NAME:-xiaoxiong_test}"
+export XX_DB_USER="${XX_DB_USER:-root}"
+export XX_DB_PASS="${XX_DB_PASS:-}"
+
+PHP_EXT_ARGS=""
+if [ -f "$EXT_DIR/mysqlnd.so" ] && [ -f "$EXT_DIR/pdo_mysql.so" ]; then
+    PHP_EXT_ARGS="-d extension=$EXT_DIR/mysqlnd.so -d extension=$EXT_DIR/pdo_mysql.so"
+fi
+[ -f "$EXT_DIR/curl.so" ] && PHP_EXT_ARGS="$PHP_EXT_ARGS -d extension=$EXT_DIR/curl.so"
+
+# 清空测试库里的表，保证每次从全新状态开始
+"$PHP_BIN" -n $PHP_EXT_ARGS -r '$p=new PDO("mysql:host=".getenv("XX_DB_HOST").";port=".getenv("XX_DB_PORT").";dbname=".getenv("XX_DB_NAME").";charset=utf8mb4",getenv("XX_DB_USER"),(string)getenv("XX_DB_PASS")); $p->exec("SET FOREIGN_KEY_CHECKS=0"); foreach(["incomes","records","cars","settings"] as $t){$p->exec("DROP TABLE IF EXISTS `$t`");} echo "DB cleaned\n";' || { echo "无法连接 MySQL（XX_DB_HOST/PORT/NAME/USER/PASS），跳过回归"; exit 1; }
+
 B="http://127.0.0.1:$PORT"
 cd "$APP/app/wwwroot" || exit 1
-PHP_WEB_DATA_DIR="$T/data" "$PHP_BIN" -c "$APP/app/php.ini" -d extension="$APP/app/bin/extensions/curl.so" -S "127.0.0.1:$PORT" "$APP/app/router.php" > "$T/server.log" 2>&1 &
+"$PHP_BIN" -c "$APP/app/php.ini" $PHP_EXT_ARGS -S "127.0.0.1:$PORT" "$APP/app/router.php" > "$T/server.log" 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null' EXIT
 sleep 1.5

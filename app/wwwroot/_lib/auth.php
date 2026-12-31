@@ -1,8 +1,8 @@
 <?php
 /**
- * 小熊油耗 · 登录鉴权
+ * 小熊油耗 · 登录鉴权（MySQL 版）
  * 不使用 PHP session：登录态存在一个 HttpOnly Cookie 里，值为本地密钥 + 密码哈希推导出的签名。
- * 密码改了，旧 Cookie 立即失效。默认密码在首次启动时写入 SQLite。
+ * 密码改了，旧 Cookie 立即失效。默认密码在首次启动时写入数据库。
  */
 if (!defined('APP_BOOT')) {
     http_response_code(404);

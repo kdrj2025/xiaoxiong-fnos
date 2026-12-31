@@ -5,6 +5,11 @@ APP="$1"
 T=/tmp/xiaoxiong-lc
 rm -rf "$T"; mkdir -p "$T/pkgvar"
 export TRIM_PKGVAR="$T/pkgvar" TRIM_APPDEST="$APP/app" TRIM_TEMP_LOGFILE="$T/tmplog"
+export XX_DB_HOST="${XX_DB_HOST:-127.0.0.1}"
+export XX_DB_PORT="${XX_DB_PORT:-3306}"
+export XX_DB_NAME="${XX_DB_NAME:-xiaoxiong_test}"
+export XX_DB_USER="${XX_DB_USER:-root}"
+export XX_DB_PASS="${XX_DB_PASS:-}"
 pass=0; fail=0
 c() { curl --noproxy '*' --max-time 10 -s "$@"; }
 chk() { if [ "$2" = "$3" ]; then pass=$((pass+1)); echo "PASS $1 => $3"; else fail=$((fail+1)); echo "FAIL $1 expected=[$2] got=[$3]"; fi; }

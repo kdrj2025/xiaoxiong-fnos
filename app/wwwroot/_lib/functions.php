@@ -517,13 +517,7 @@ function setting_get(string $key, string $default = ''): string
 
 function setting_set(string $key, string $val): void
 {
-    if (db_is_mysql()) {
-        // MariaDB / MySQL：按主键 upsert
-        db()->prepare("INSERT INTO settings (skey, sval) VALUES (?, ?) ON DUPLICATE KEY UPDATE sval = VALUES(sval)")
-            ->execute([$key, $val]);
-        return;
-    }
-    db()->prepare("INSERT OR REPLACE INTO settings (skey, sval) VALUES (?, ?)")
+    db()->prepare("INSERT INTO settings (skey, sval) VALUES (?, ?) ON DUPLICATE KEY UPDATE sval = VALUES(sval)")
         ->execute([$key, $val]);
 }
 

@@ -288,7 +288,7 @@ page_start('车辆管理', 'cars', $car, $cars);
                    value="" placeholder="<?= $amapKey !== '' ? '已保存（尾号 ' . h(substr($amapKey, -4)) . '），留空不改' : '已内置你的高德 Key，换 Key 时填这里' ?>">
             <div class="hint">
                 申请地址 lbs.amap.com → 控制台 → 应用管理 → 添加 Key，服务平台选「Web 服务」。
-                免费额度足够一个人用；Key 只存在你 NAS 的 SQLite 里。
+                免费额度足够一个人用；Key 只存在你 NAS 的 MySQL 数据库里。
             </div>
             <div class="hint">
                 查站走的是 NAS 端的高德接口，浏览器不需要读定位，所以用 http 打开也能用；

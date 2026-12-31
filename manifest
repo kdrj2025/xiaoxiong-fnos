@@ -1,7 +1,7 @@
 appname=xiaoxiong
-version               = 1.1.56
+version               = 1.1.57
 display_name=小熊油耗
-desc=本地油耗记账工具：加油/保养/其他费用（停车费、高速通行费、违章罚款等）登记、顺风车收入流水、油耗与费用统计、CSV 导出。内置精简 PHP 运行时（pdo_sqlite/json/filter/curl），不依赖 Docker；SQLite 数据库存放在 appdata/xiaoxiong/data/，升级与卸载均保留数据。登录页为 6 位数字键盘，默认登录密码 123456，首次进入后请在「车辆管理」页修改密码。访问地址：http://NAS_IP:8091
+desc=本地油耗记账工具（MySQL 版）：加油/保养/其他费用（停车费、高速通行费、违章罚款等）登记、顺风车收入流水、油耗与费用统计、CSV 导出。数据库连接配置在 _lib/db-config.php（MariaDB/MySQL，默认库名 xiaoxiong）。登录页为 6 位数字键盘，默认登录密码 123456，首次进入后请在「车辆管理」页修改密码。
 source=thirdparty
 platform=x86
 maintainer=科鼎
