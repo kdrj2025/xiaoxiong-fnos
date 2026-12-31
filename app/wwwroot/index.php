@@ -47,6 +47,9 @@ foreach ($records as $r) {
 // 顺风车收入：累计、本月、与油费对比
 $allIncomes = incomes_all($carId);
 $incomeStats = income_stats($allIncomes);
+$otherPaid = other_cost_total($records);                  // 不计油耗的费用：保养、其他费用、充电
+$netIncome = (float)$incomeStats['total'] - $otherPaid;   // 收入先扣掉这些费用，再看能不能覆盖油费
+$coverRatio = (float)$stats['total_amount'] > 0 ? max(0.0, $netIncome) / (float)$stats['total_amount'] : 0.0;
 $cycles = fuel_cycles($records, $allIncomes);
 $cycSum = cycles_cover_summary($cycles);
 $inMonth = date('Y-m');
@@ -186,9 +189,10 @@ page_start('首页', 'home', $car, $cars);
                     <tbody>
                         <tr><td>累计收入</td><td class="num hl">¥<?= money($incomeStats['total']) ?></td></tr>
                         <tr><td>本月收入</td><td class="num">¥<?= money($monthIncome) ?></td></tr>
+                        <tr><td>不计油耗费用</td><td class="num">¥<?= money($otherPaid) ?></td></tr>
                         <tr><td>加油实付</td><td class="num">¥<?= money($stats['total_amount']) ?></td></tr>
-                        <tr><td>油费覆盖率</td><td class="num <?= $stats['total_amount'] > 0 && $incomeStats['total'] >= $stats['total_amount'] ? 'hl' : '' ?>">
-                            <?= $stats['total_amount'] > 0 ? pct_text($incomeStats['total'] / $stats['total_amount']) . '%' : '—' ?></td></tr>
+                        <tr><td>油费覆盖率</td><td class="num <?= $stats['total_amount'] > 0 && $netIncome >= $stats['total_amount'] ? 'hl' : '' ?>">
+                            <?= $stats['total_amount'] > 0 ? pct_text($coverRatio) . '%' : '—' ?></td></tr>
                         <?php if ($lastCycle): ?>
                         <tr><td>最近区间结余</td><td class="num <?= $lastCycle['diff'] >= 0 ? 'hl' : 'danger-text' ?>">
                             <?= $lastCycle['diff'] >= 0 ? '+' : '−' ?>¥<?= money(abs($lastCycle['diff'])) ?></td></tr>
@@ -200,10 +204,15 @@ page_start('首页', 'home', $car, $cars);
                 <?php if (!$incomeStats['count']): ?>
                     跑顺风车的钱记进来，就能看出收入够不够覆盖油费。
                 <?php elseif ($stats['total_amount'] > 0): ?>
-                    <?php if ($incomeStats['total'] >= $stats['total_amount']): ?>
-                        收入已经覆盖全部油费，还多出 ¥<?= money($incomeStats['total'] - $stats['total_amount']) ?>。
+                    <?php if ($netIncome >= 0): ?>
+                        收入先扣掉不计油耗的费用 ¥<?= money($otherPaid) ?>，剩 ¥<?= money($netIncome) ?>；
+                        <?php if ($netIncome >= $stats['total_amount']): ?>
+                            已经覆盖全部油费，还多出 ¥<?= money($netIncome - $stats['total_amount']) ?>。
+                        <?php else: ?>
+                            还差 ¥<?= money($stats['total_amount'] - $netIncome) ?> 才能覆盖全部油费。
+                        <?php endif; ?>
                     <?php else: ?>
-                        还差 ¥<?= money($stats['total_amount'] - $incomeStats['total']) ?> 才能覆盖全部油费。
+                        不计油耗的费用 ¥<?= money($otherPaid) ?> 已经超出收入 ¥<?= money(-$netIncome) ?>，再算上加油实付 ¥<?= money($stats['total_amount']) ?>，共差 ¥<?= money($stats['total_amount'] - $netIncome) ?>。
                     <?php endif; ?>
                 <?php else: ?>
                     还没有加油记录，暂时算不出覆盖率。

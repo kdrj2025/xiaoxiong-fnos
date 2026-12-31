@@ -119,7 +119,9 @@ foreach ($allIncomes as $i) {
 $allRecords = records_all($carId);
 $fuelStats = fuel_stats($allRecords);
 $fuelPaid = (float)$fuelStats['total_amount'];
-$coverRatio = $fuelPaid > 0 ? $iStats['total'] / $fuelPaid : 0.0;
+$otherPaid = other_cost_total($allRecords);              // 不计油耗的费用：保养、其他费用（停车费、高速通行费、违章罚款等）、充电
+$netIncome = (float)$iStats['total'] - $otherPaid;       // 收入先扣掉这些费用，再看能不能覆盖油费
+$coverRatio = $fuelPaid > 0 ? max(0.0, $netIncome) / $fuelPaid : 0.0;
 
 $cycles = fuel_cycles($allRecords, $allIncomes);
 $cycSum = cycles_cover_summary($cycles);
@@ -166,11 +168,16 @@ page_start('顺风车收入', 'income', $car, $cars);
     <?php if ($iStats['count'] === 0): ?>
         还没有收入记录。把每天跑顺风车收到的钱记进来，就能看出油钱是不是被收入覆盖掉了。
     <?php elseif ($fuelPaid > 0): ?>
-        累计收入 <b>¥<?= money($iStats['total']) ?></b>，同期加油实付 <b>¥<?= money($fuelPaid) ?></b>，
-        <?php if ($coverRatio >= 1): ?>
-            收入已经完全覆盖油费，还多出 <b>¥<?= money($iStats['total'] - $fuelPaid) ?></b>。
+        累计收入 <b>¥<?= money($iStats['total']) ?></b>，先扣掉不计油耗的费用（保养、充电、其他费用等）<b>¥<?= money($otherPaid) ?></b>；
+        <?php if ($netIncome >= 0): ?>
+            剩 <b>¥<?= money($netIncome) ?></b>，同期加油实付 <b>¥<?= money($fuelPaid) ?></b>，
+            <?php if ($coverRatio >= 1): ?>
+                扣减后已经覆盖油费，还多出 <b>¥<?= money($netIncome - $fuelPaid) ?></b>。
+            <?php else: ?>
+                还差 <b>¥<?= money($fuelPaid - $netIncome) ?></b> 才能覆盖油费（覆盖率 <?= pct_text($coverRatio) ?>%）。
+            <?php endif; ?>
         <?php else: ?>
-            还差 <b>¥<?= money($fuelPaid - $iStats['total']) ?></b> 才能覆盖油费（覆盖率 <?= pct_text($coverRatio) ?>%）。
+            光这些费用就已经超出收入 <b>¥<?= money(-$netIncome) ?></b>，再加上加油实付 <b>¥<?= money($fuelPaid) ?></b>，一共差 <b>¥<?= money($fuelPaid - $netIncome) ?></b>。
         <?php endif; ?>
     <?php else: ?>
         累计收入 <b>¥<?= money($iStats['total']) ?></b>，共 <?= (int)$iStats['count'] ?> 笔；还没有加油记录，暂时算不了覆盖率。
@@ -247,10 +254,15 @@ page_start('顺风车收入', 'income', $car, $cars);
 
 <div class="card" style="margin-top:16px">
     <div class="section-head">
-        <h2>油费覆盖<small><?= !empty($cycles[0]['est']) ? '未勾「已跳枪」，按相邻两次加油估算' : '上个加满 → 本次加满' ?></small></h2>
+        <?php
+        $hasEst = false; $hasExact = false;
+        foreach ($cycles as $c) { if (!empty($c['est'])) $hasEst = true; else $hasExact = true; }
+        $modeText = $hasEst && $hasExact ? '加满区间精确 · 其余按相邻加油估算' : ($hasEst ? '按相邻两次加油估算' : '上个加满 → 本次加满');
+        ?>
+        <h2>油费覆盖<small><?= $modeText ?></small></h2>
         <?php if ($cycles): ?>
             <span class="cover-line <?= $cycSum['ratio'] >= 1 ? 'is-good' : 'is-bad' ?>">
-                区间合计 ¥<?= money($cycSum['income']) ?> / 油费 ¥<?= money($cycSum['cost']) ?>
+                区间合计 ¥<?= money($cycSum['income']) ?> / 油费 ¥<?= money($cycSum['cost']) ?><?php if ($cycSum['other'] > 0): ?> + 杂费 ¥<?= money($cycSum['other']) ?><?php endif; ?>
                 · <?= $cycSum['ratio'] >= 1 ? '已覆盖' : '差 ¥' . money(-$cycSum['diff']) ?>
             </span>
         <?php endif; ?>
@@ -266,6 +278,7 @@ page_start('顺风车收入', 'income', $car, $cars);
                     <div class="mrow-sub">
                         <span><?= $c['km'] > 0 ? nfmt($c['km'], 0) . ' km' : '无里程' ?></span>
                         <span>油费 ¥<?= money($c['cost']) ?></span>
+                        <?php if ($c['other'] > 0): ?><span>杂费 ¥<?= money($c['other']) ?></span><?php endif; ?>
                         <span>收入 ¥<?= money($c['income']) ?></span>
                         <span class="hl"><?= $c['cost'] > 0 ? pct_text($c['cover']) . '%' : '—' ?></span>
                     </div>
@@ -275,11 +288,11 @@ page_start('顺风车收入', 'income', $car, $cars);
         <div class="table-wrap desk-only">
             <table class="grid wide">
                 <colgroup>
-                    <col style="width:22%"><col style="width:14%"><col style="width:16%">
-                    <col style="width:16%"><col style="width:20%"><col style="width:12%">
+                    <col style="width:20%"><col style="width:11%"><col style="width:14%">
+                    <col style="width:11%"><col style="width:14%"><col style="width:18%"><col style="width:12%">
                 </colgroup>
                 <thead>
-                    <tr><th>区间</th><th>里程</th><th>油费</th><th>收入</th><th>结余</th><th>覆盖率</th></tr>
+                    <tr><th>区间</th><th>里程</th><th>油费</th><th>杂费</th><th>收入</th><th>结余</th><th>覆盖率</th></tr>
                 </thead>
                 <tbody>
                 <?php foreach (array_slice($cycles, 0, 12) as $c): ?>
@@ -287,6 +300,7 @@ page_start('顺风车收入', 'income', $car, $cars);
                         <td><?= h(substr($c['from_date'], 5)) ?> → <?= h(substr($c['to_date'], 5)) ?></td>
                         <td class="num"><?= $c['km'] > 0 ? nfmt($c['km'], 0) . ' km' : '—' ?></td>
                         <td class="num">¥<?= money($c['cost']) ?></td>
+                        <td class="num">¥<?= money($c['other']) ?></td>
                         <td class="num">¥<?= money($c['income']) ?></td>
                         <td class="num <?= $c['diff'] >= 0 ? 'hl' : 'danger-text' ?>"><?= $c['diff'] >= 0 ? '+' : '−' ?>¥<?= money(abs($c['diff'])) ?></td>
                         <td class="num"><?= $c['cost'] > 0 ? pct_text($c['cover']) . '%' : '—' ?></td>
@@ -297,10 +311,15 @@ page_start('顺风车收入', 'income', $car, $cars);
         </div>
         <?php if (count($cycles) > 12): ?>
             <div class="hint" style="margin-top:10px">只显示最近 12 个区间，共 <?= count($cycles) ?> 个。</div>
-        <?php elseif (!empty($cycles[0]['est'])): ?>
+        <?php elseif ($hasEst && $hasExact): ?>
+            <div class="hint" style="margin-top:10px">两次「已跳枪」加满之间的区间按实际加油费精确计算；其他区间按「上次加油 → 本次加油」估算：这一段路烧的是上次加的那箱油，油费按上次那笔算。</div>
+        <?php elseif ($hasEst): ?>
             <div class="hint" style="margin-top:10px">没勾「已跳枪」时，区间按「上次加油 → 本次加油」划分：这一段路烧的是上次加的那箱油，所以油费、油量按上次那笔算；最近一次加油还没跑完，等下次加油后才结算。</div>
         <?php else: ?>
             <div class="hint" style="margin-top:10px">油费按“上次加满之后到本次加满”的加油实付计算；收入按同一区间的收入日期统计。</div>
+        <?php endif; ?>
+        <?php if ($cycSum['other'] > 0): ?>
+            <div class="hint" style="margin-top:6px">「杂费」是区间内保养、充电和其他费用（停车费、高速通行费、违章罚款等）的合计，都不计油耗：先从收入里扣掉，再用剩下的钱看能不能覆盖油费。覆盖率 =（收入 − 杂费）÷ 油费，结余 = 收入 − 杂费 − 油费。</div>
         <?php endif; ?>
     <?php else: ?>
         <?= empty_state('还凑不出一个区间', '至少填两笔带表显里程的加油记录，才能看出这趟油钱有没有被顺风车收入覆盖。', '记一笔加油', 'record.php?car=' . $carId) ?>

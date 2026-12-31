@@ -74,7 +74,7 @@ foreach (array_reverse($records) as $r) {   // 时间正序
         ($isMaint || $isExtra) ? '' : number_format((float)$r['amount'] - (float)$r['discount'], 2, '.', ''),
         ($isMaint || $isCharge || $isExtra) ? '' : ((int)$r['is_full'] === 1 ? '加满' : '未加满'),
         ($isMaint || $isCharge || $isExtra) ? '' : (!empty($r['low_light']) ? '是' : '否'),
-        $r['fuel_type'],
+        $isExtra ? extra_label($r) : $r['fuel_type'],
         $r['station'],
         $iv ? number_format($iv['km'], 0, '.', '') : '',
         $iv ? number_format($iv['cons'], 2, '.', '') : '',

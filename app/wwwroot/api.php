@@ -62,7 +62,11 @@ if ($type === 'diag') {
             'openssl'   => extension_loaded('openssl'),
             'curl'      => extension_loaded('curl'),
             'pdo_sqlite'=> extension_loaded('pdo_sqlite'),
+            'pdo_mysql' => extension_loaded('pdo_mysql'),
+            'mysqlnd'   => extension_loaded('mysqlnd'),
         ],
+        'db_driver'         => db_is_mysql() ? 'mysql' : 'sqlite',
+        'app_version'       => APP_VERSION,
         'allow_url_fopen'   => (bool)ini_get('allow_url_fopen'),
         'exec'              => function_exists('exec'),
         'curl_bin'          => $curlBin,
@@ -72,7 +76,7 @@ if ($type === 'diag') {
             'amap_count' => is_array($pj) ? (int)($pj['count'] ?? -1) : -1,
         ],
         'data_dir'          => DATA_DIR,
-        'db'                => is_file(DB_FILE) ? basename(DB_FILE) : '未创建',
+        'db'                => db_is_mysql() ? ('MariaDB/MySQL 库 ' . db_config()['name']) : (is_file(DB_FILE) ? basename(DB_FILE) : '未创建'),
     ], JSON_UNESCAPED_UNICODE);
     exit;
 }

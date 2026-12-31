@@ -345,7 +345,7 @@
         var amountEdited = false;
         var litersEdited = false;
 
-        // 「加油 / 充电 / 保养 / 停车违章」四种模式
+        // 「加油 / 充电 / 保养 / 其他费用」四种模式
         var kindAttr = form.getAttribute('data-kind');
         var kind = kindAttr === 'maintenance' ? 'maintenance'
             : (kindAttr === 'charge' ? 'charge'
@@ -529,7 +529,7 @@
             });
         }
 
-        /* ---------- 加油 / 充电 / 保养 / 停车违章 模式切换 ---------- */
+        /* ---------- 加油 / 充电 / 保养 / 其他费用 模式切换 ---------- */
         var odoField = document.getElementById('f-field-odo');
         var applyKind = function (mode) {
             var maint = mode === 'maintenance';
@@ -559,7 +559,7 @@
             // 油量警告灯：只对加油有意义
             if (lightRow) lightRow.hidden = maint || charge || extra;
             if (lowLightBox) lowLightBox.disabled = maint || charge || extra;
-            // 里程：停车/违章不记里程
+            // 里程：其他费用不记里程
             if (odoField) odoField.classList.toggle('field-off', extra);
             if (odo) odo.required = !extra;
             if (fieldBoxes.station) {
@@ -575,7 +575,7 @@
             if (chipsChargeEl) chipsChargeEl.hidden = !charge || !chipsChargeEl.children.length;
             if (placeRowEl) placeRowEl.hidden = charge || maint || extra;
 
-            var kindWord = maint ? '保养' : (charge ? '充电' : (extra ? '停车&违章' : '加油'));
+            var kindWord = maint ? '保养' : (charge ? '充电' : (extra ? '其他费用' : '加油'));
             if (dateLabel) dateLabel.textContent = kindWord + '时间';
             if (fuelLabel) fuelLabel.textContent = (maint || charge || extra) ? '记录类型' : '油品';
             if (amountLabel) {
@@ -584,11 +584,11 @@
             }
             if (amount) amount.placeholder = maint ? '例如 机油机滤 380'
                 : (charge ? '也可以直接填总花费'
-                    : (extra ? '例如 15 停车费 / 200 罚款' : '也可以直接填 200 / 300'));
+                    : (extra ? '例如 15 停车费 / 30 高速费 / 200 罚款' : '也可以直接填 200 / 300'));
 
             if (noteBox) noteBox.placeholder = maint ? '保养项目、机油型号、下次保养里程…'
                 : (charge ? '充电桩功率、电量、优惠券…'
-                    : (extra ? '停车位置、违章原因、罚单编号…' : '路况、加油站活动、油价变化…'));
+                    : (extra ? '停车位置、高速通行、违章原因、罚单编号…' : '路况、加油站活动、油价变化…'));
             if (calcLabel) calcLabel.textContent = maint ? '本次保养花费'
                 : (charge ? '本次充电花费' : (extra ? '本次花费' : '本次实付'));
 
@@ -600,7 +600,7 @@
             if (price) price.placeholder = charge ? '例如 1.20' : '例如 7.68';
             if (stationLabel) stationLabel.textContent = charge ? '充电站' : (extra ? '地点 / 场所' : '加油站');
             if (stationInput) stationInput.placeholder = charge ? '例如 特来电 · 城西广场'
-                : (extra ? '例如 万象城车库 / 人民路违停' : '例如 中石化 · 环城西路站');
+                : (extra ? '例如 万象城车库 / 高速收费站 / 人民路违停' : '例如 中石化 · 环城西路站');
             if (priceHint && (maint || charge || extra)) {
                 priceHint.className = 'hint';
                 var bat = (document.getElementById('fuel-form') || {}).dataset;
@@ -650,7 +650,7 @@
         if (fuelSel) fuelSel.addEventListener('change', function () {
             var mode = fuelSel.value === '保养' ? 'maintenance'
                 : (fuelSel.value === '充电' ? 'charge'
-                    : (fuelSel.value === '停车&违章' ? 'extra' : 'fuel'));
+                    : ((fuelSel.value === '其他费用' || fuelSel.value === '停车&违章') ? 'extra' : 'fuel'));
             applyKind(mode);
             if (mode !== 'fuel') return;
             if (!priceTouched) { price.value = ''; loadPrice(false); }

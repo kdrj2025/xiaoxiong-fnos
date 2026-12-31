@@ -52,8 +52,7 @@ function current_car_id(): int
 
 function set_current_car(int $id): void
 {
-    db()->prepare("INSERT OR REPLACE INTO settings (skey, sval) VALUES ('current_car', ?)")
-        ->execute([(string)$id]);
+    setting_set('current_car', (string)$id);
 }
 
 function car_save(?int $id, array $d): int
@@ -80,12 +79,16 @@ function car_delete(int $id): void
     }
 }
 
-/* ================= 加油 / 保养 / 充电 / 停车违章记录 ================= */
-/** 记录类型：fuel=加油（默认），maintenance=保养登记，charge=充电登记，extra=停车/违章登记 */
+/* ================= 加油 / 保养 / 充电 / 其他费用记录 ================= */
+/** 记录类型：fuel=加油（默认），maintenance=保养登记，charge=充电登记，extra=其他费用登记（停车费、高速通行费、违章罚款等） */
 function record_kind(array $r): string
 {
     $k = (string)($r['kind'] ?? 'fuel');
-    return in_array($k, ['maintenance', 'charge', 'extra'], true) ? $k : 'fuel';
+    if (in_array($k, ['maintenance', 'charge', 'extra'], true)) return $k;
+    // 兼容没写 kind 的老记录：油品字段标着「其他费用」或旧称「停车&违章」的，一律按其他费用算
+    $ft = (string)($r['fuel_type'] ?? '');
+    if ($ft === '其他费用' || $ft === '停车&违章') return 'extra';
+    return 'fuel';
 }
 
 function record_is_maint(array $r): bool
@@ -103,10 +106,10 @@ function record_is_extra(array $r): bool
     return record_kind($r) === 'extra';
 }
 
-/** 停车&违章登记的展示文案（单一类型，不分子类） */
+/** 其他费用登记的展示文案（停车费、高速通行费、违章罚款等都归这一类，不分子类） */
 function extra_label(array $r): string
 {
-    return '停车&违章';
+    return '其他费用';
 }
 
 /** 只保留加油记录。所有油耗 / 油费 / 加油站统计都必须用这个口径，保养和充电不参与。 */
@@ -514,6 +517,12 @@ function setting_get(string $key, string $default = ''): string
 
 function setting_set(string $key, string $val): void
 {
+    if (db_is_mysql()) {
+        // MariaDB / MySQL：按主键 upsert
+        db()->prepare("INSERT INTO settings (skey, sval) VALUES (?, ?) ON DUPLICATE KEY UPDATE sval = VALUES(sval)")
+            ->execute([$key, $val]);
+        return;
+    }
     db()->prepare("INSERT OR REPLACE INTO settings (skey, sval) VALUES (?, ?)")
         ->execute([$key, $val]);
 }
@@ -620,7 +629,7 @@ function fuel_label(string $t): string
 {
     if ($t === '充电') return '充电（纯电）';
     if ($t === '油电混合') return '油电混合';
-    if ($t === '停车&违章') return '停车&违章';
+    if ($t === '停车&违章' || $t === '其他费用') return '其他费用';
     return $t;
 }
 
@@ -858,10 +867,38 @@ function income_sum_between(array $incomes, string $fromDate, string $toDate): f
 }
 
 /**
- * 加油区间（最近在前）：上次加满 → 本次加满 的里程、油费、顺风车收入。
- * 与 fuel_stats 同口径：按表显里程升序，只有“加满”才闭合一个区间。
- * 整本账一笔“加满”都没有时，退一步按「相邻两次加油」闭合区间（末项带 est 标记）。
- * 油费 = 区间内所有加油实付（含本次，不含上次那笔），收入 = 区间日期内的收入。
+ * 区间内「不计油耗」的费用合计（保养、其他费用、充电），日期口径同收入：(from, to]。
+ * 这些费用不进油耗/油费统计，但要先从顺风车收入里扣掉，再看收入能不能覆盖油费。
+ */
+function other_cost_between(array $records, string $fromDate, string $toDate): float
+{
+    $sum = 0.0;
+    foreach ($records as $r) {
+        if (record_kind($r) === 'fuel') continue;
+        $d = (string)$r['rdate'];
+        if ($d > $fromDate && $d <= $toDate) {
+            $sum += max(0.0, (float)$r['amount'] - (float)($r['discount'] ?? 0));
+        }
+    }
+    return $sum;
+}
+
+/** 全部「不计油耗」的费用合计（保养、其他费用、充电），不分区间。 */
+function other_cost_total(array $records): float
+{
+    $sum = 0.0;
+    foreach ($records as $r) {
+        if (record_kind($r) === 'fuel') continue;
+        $sum += max(0.0, (float)$r['amount'] - (float)($r['discount'] ?? 0));
+    }
+    return $sum;
+}
+
+/**
+ * 油费覆盖区间（最近在前）。
+ * 「加满」只用来划出精确段（两次加满之间买的油 = 烧掉的油，油费精确）；
+ * 第一笔加满之前、最后一笔加满之后，有里程的加油照样按「相邻两次加油」闭合区间，
+ * 油费按上一笔算（带 est 标记）。只要有两笔带里程的加油就能出区间。
  */
 function fuel_cycles(array $records, array $incomes = []): array
 {
@@ -872,77 +909,94 @@ function fuel_cycles(array $records, array $incomes = []): array
         return [(float)$a['odo'], $a['rdate'], (int)$a['id']] <=> [(float)$b['odo'], $b['rdate'], (int)$b['id']];
     });
 
-    $hasFull = false;
-    foreach ($odoSorted as $r) {
-        if (!empty($r['is_full'])) { $hasFull = true; break; }
-    }
-    $estMode = !$hasFull;
+    // 口径说明：
+    // · 「加满」只是精确段的分界：两次加满之间油箱都见底再加满，这一段烧掉的油
+    //   正好等于期间买的全部油（含终点那笔加满），油费精确。
+    // · 其他有里程的加油照样成段：按「上次加油 → 本次加油」估算，这段路烧的是
+    //   上次加的那箱油，油费按上次那笔算。最后一笔加满之后的第一段烧的是加满那箱油，
+    //   那笔油费已经记在上一个精确段里，不能重复算。
+    // 这样只要有两笔带里程的加油记录就能出区间，不会因为勾了一笔「加满」反而变空。
+    $estCycle = function ($a, $b) use ($records, $incomes) {
+        $km = (float)$b['odo'] - (float)$a['odo'];
+        if ($km <= 0) return null;
+        $liters = (float)$a['liters'];
+        $cost = (float)$a['amount'] - (float)($a['discount'] ?? 0);
+        $income = income_sum_between($incomes, (string)$a['rdate'], (string)$b['rdate']);
+        $other = other_cost_between($records, (string)$a['rdate'], (string)$b['rdate']);
+        $net = $income - $other;   // 收入先扣不计油耗的费用
+        return [
+            'id'         => (int)$b['id'],
+            'from_date'  => (string)$a['rdate'],
+            'to_date'    => (string)$b['rdate'],
+            'from_odo'   => (float)$a['odo'],
+            'to_odo'     => (float)$b['odo'],
+            'km'         => $km,
+            'liters'     => $liters,
+            'cost'       => $cost,
+            'other'      => $other,
+            'cons'       => $liters > 0 ? $liters / $km * 100 : 0.0,
+            'income'     => $income,
+            'diff'       => $net - $cost,
+            'cover'      => $cost > 0 ? max(0.0, $net) / $cost : 0.0,
+            'est'        => true,
+        ];
+    };
 
     $cycles = [];
-
-    // 估算口径（整本账一笔「加满」都没有）：
-    // 区间 = 上次加油 → 本次加油，这一段路烧的是「上次」加的那箱油，
-    // 所以油量/油费取上一次那条记录。最近一次加油还没跑完，要等下一次
-    // 加油记录出现后才成段结算，不会提前算进任何区间。
-    if ($estMode) {
-        for ($i = 1, $n = count($odoSorted); $i < $n; $i++) {
-            $a = $odoSorted[$i - 1];
-            $b = $odoSorted[$i];
-            $km = (float)$b['odo'] - (float)$a['odo'];
-            if ($km <= 0) continue;
-            $liters = (float)$a['liters'];
-            $cost = (float)$a['amount'] - (float)($a['discount'] ?? 0);
-            $income = income_sum_between($incomes, (string)$a['rdate'], (string)$b['rdate']);
-            $cycles[] = [
-                'id'         => (int)$b['id'],
-                'from_date'  => (string)$a['rdate'],
-                'to_date'    => (string)$b['rdate'],
-                'from_odo'   => (float)$a['odo'],
-                'to_odo'     => (float)$b['odo'],
-                'km'         => $km,
-                'liters'     => $liters,
-                'cost'       => $cost,
-                'cons'       => $liters > 0 ? $liters / $km * 100 : 0.0,
-                'income'     => $income,
-                'diff'       => $income - $cost,
-                'cover'      => $cost > 0 ? $income / $cost : 0.0,
-                'est'        => true,
-            ];
-        }
-        return array_reverse($cycles);
-    }
-
-    $prev = null;
+    $n = count($odoSorted);
+    $lastFull = null;   // 最近一笔「加满」的下标；null = 还没遇到过
     $poured = 0.0;
     $cost = 0.0;
-    foreach ($odoSorted as $r) {
-        $poured += (float)$r['liters'];
-        $cost += (float)$r['amount'] - (float)($r['discount'] ?? 0);
-        if (empty($r['is_full'])) {
-            continue;
+
+    for ($i = 0; $i < $n; $i++) {
+        $r = $odoSorted[$i];
+        if ($lastFull === null) {
+            // 第一笔加满之前：逐段估算
+            if ($i > 0) {
+                $c = $estCycle($odoSorted[$i - 1], $r);
+                if ($c) $cycles[] = $c;
+            }
+        } else {
+            // 加满之后到下一笔加满之间买的油，都记到这个精确段
+            $poured += (float)$r['liters'];
+            $cost += (float)$r['amount'] - (float)($r['discount'] ?? 0);
         }
-        if ($prev !== null) {
-            $km = (float)$r['odo'] - (float)$prev['odo'];
-            $income = income_sum_between($incomes, (string)$prev['rdate'], (string)$r['rdate']);
-            $cycles[] = [
-                'id'         => (int)$r['id'],
-                'from_date'  => (string)$prev['rdate'],
-                'to_date'    => (string)$r['rdate'],
-                'from_odo'   => (float)$prev['odo'],
-                'to_odo'     => (float)$r['odo'],
-                'km'         => $km > 0 ? $km : 0.0,
-                'liters'     => $poured,
-                'cost'       => $cost,
-                'cons'       => $km > 0 && $poured > 0 ? $poured / $km * 100 : 0.0,
-                'income'     => $income,
-                'diff'       => $income - $cost,
-                'cover'      => $cost > 0 ? $income / $cost : 0.0,
-                'est'        => false,
-            ];
+        if (!empty($r['is_full'])) {
+            if ($lastFull !== null) {
+                $p = $odoSorted[$lastFull];
+                $km = (float)$r['odo'] - (float)$p['odo'];
+                $income = income_sum_between($incomes, (string)$p['rdate'], (string)$r['rdate']);
+                $other = other_cost_between($records, (string)$p['rdate'], (string)$r['rdate']);
+                $net = $income - $other;   // 收入先扣不计油耗的费用
+                $cycles[] = [
+                    'id'         => (int)$r['id'],
+                    'from_date'  => (string)$p['rdate'],
+                    'to_date'    => (string)$r['rdate'],
+                    'from_odo'   => (float)$p['odo'],
+                    'to_odo'     => (float)$r['odo'],
+                    'km'         => $km > 0 ? $km : 0.0,
+                    'liters'     => $poured,
+                    'cost'       => $cost,
+                    'other'      => $other,
+                    'cons'       => $km > 0 && $poured > 0 ? $poured / $km * 100 : 0.0,
+                    'income'     => $income,
+                    'diff'       => $net - $cost,
+                    'cover'      => $cost > 0 ? max(0.0, $net) / $cost : 0.0,
+                    'est'        => false,
+                ];
+            }
+            $lastFull = $i;
+            $poured = 0.0;
+            $cost = 0.0;
         }
-        $prev = $r;
-        $poured = 0.0;
-        $cost = 0.0;
+    }
+
+    // 最后一笔加满之后：跳过紧挨着的第一段（烧的是加满那箱油），其余逐段估算
+    if ($lastFull !== null) {
+        for ($i = $lastFull + 2; $i < $n; $i++) {
+            $c = $estCycle($odoSorted[$i - 1], $odoSorted[$i]);
+            if ($c) $cycles[] = $c;
+        }
     }
     return array_reverse($cycles);
 }
@@ -955,23 +1009,28 @@ function pct_text(float $ratio): string
     return nfmt($p, $p < 10 ? 1 : 0);
 }
 
-/** 从区间列表里汇总覆盖率：只统计有油费的区间 */
+/** 从区间列表里汇总覆盖率：只统计有油费的区间；覆盖率按「收入 − 不计油耗费用」÷ 油费计算 */
 function cycles_cover_summary(array $cycles): array
 {
-    $cost = 0.0;
+    $cost = 0.0;      // 油费
+    $other = 0.0;     // 不计油耗的费用（保养、其他费用、充电）
     $income = 0.0;
     $covered = 0;
     foreach ($cycles as $c) {
         $cost += (float)$c['cost'];
+        $other += (float)($c['other'] ?? 0);
         $income += (float)$c['income'];
-        if ((float)$c['cost'] > 0 && (float)$c['income'] >= (float)$c['cost']) $covered++;
+        if ((float)$c['cost'] > 0 && (float)$c['income'] - (float)($c['other'] ?? 0) >= (float)$c['cost']) $covered++;
     }
+    $net = $income - $other;
     return [
         'count'   => count($cycles),
         'cost'    => $cost,
+        'other'   => $other,
         'income'  => $income,
-        'diff'    => $income - $cost,
-        'ratio'   => $cost > 0 ? $income / $cost : 0.0,
+        'net'     => $net,
+        'diff'    => $net - $cost,
+        'ratio'   => $cost > 0 ? max(0.0, $net) / $cost : 0.0,
         'covered' => $covered,
     ];
 }

@@ -77,7 +77,7 @@ page_start('加油、充电与保养', 'records', $car, $cars);
 ?>
 <div class="card">
     <div class="section-head list-head">
-        <h2>加油、充电、保养与停车违章<small><?= count($records) ?> 条<?= $month ? ' · ' . h($month) : '' ?></small></h2>
+        <h2>加油、充电、保养与其他费用<small><?= count($records) ?> 条<?= $month ? ' · ' . h($month) : '' ?></small></h2>
         <div class="tools">
             <form method="get" action="records.php" class="seg" style="align-items:center">
                 <input type="hidden" name="car" value="<?= $carId ?>">
@@ -129,7 +129,12 @@ page_start('加油、充电与保养', 'records', $car, $cars);
 <?php if ($cycles): ?>
 <div class="card" style="margin-top:16px">
     <div class="section-head">
-        <h2>加油区间 · 收入覆盖<small><?= !empty($cycles[0]['est']) ? '未勾「已跳枪」，按相邻两次加油估算' : '上个加满 → 本次加满' ?></small></h2>
+        <?php
+        $hasEst = false; $hasExact = false;
+        foreach ($cycles as $c) { if (!empty($c['est'])) $hasEst = true; else $hasExact = true; }
+        $modeText = $hasEst && $hasExact ? '加满区间精确 · 其余估算' : ($hasEst ? '按相邻两次加油估算' : '上个加满 → 本次加满');
+        ?>
+        <h2>加油区间 · 收入覆盖<small><?= $modeText ?></small></h2>
         <a class="section-link" href="income.php?car=<?= $carId ?>"><?= icon('cash') ?>收入明细</a>
     </div>
     <div class="mlist mob-only">
@@ -142,6 +147,7 @@ page_start('加油、充电与保养', 'records', $car, $cars);
                 <div class="mrow-sub">
                     <span><?= $c['km'] > 0 ? nfmt($c['km'], 0) . ' km' : '无里程' ?></span>
                     <span>油费 ¥<?= money($c['cost']) ?></span>
+                    <?php if ($c['other'] > 0): ?><span>杂费 ¥<?= money($c['other']) ?></span><?php endif; ?>
                     <span>收入 ¥<?= money($c['income']) ?></span>
                 </div>
             </div>
@@ -150,11 +156,11 @@ page_start('加油、充电与保养', 'records', $car, $cars);
     <div class="table-wrap desk-only">
         <table class="grid wide">
             <colgroup>
-                <col style="width:22%"><col style="width:14%"><col style="width:16%">
-                <col style="width:16%"><col style="width:20%"><col style="width:12%">
+                <col style="width:20%"><col style="width:11%"><col style="width:14%">
+                <col style="width:11%"><col style="width:14%"><col style="width:18%"><col style="width:12%">
             </colgroup>
             <thead>
-                <tr><th>区间</th><th>里程</th><th>油费</th><th>收入</th><th>结余</th><th>覆盖率</th></tr>
+                <tr><th>区间</th><th>里程</th><th>油费</th><th>杂费</th><th>收入</th><th>结余</th><th>覆盖率</th></tr>
             </thead>
             <tbody>
             <?php foreach (array_slice($cycles, 0, 5) as $c): ?>
@@ -162,6 +168,7 @@ page_start('加油、充电与保养', 'records', $car, $cars);
                     <td><?= h(substr($c['from_date'], 5)) ?> → <?= h(substr($c['to_date'], 5)) ?></td>
                     <td class="num"><?= $c['km'] > 0 ? nfmt($c['km'], 0) . ' km' : '—' ?></td>
                     <td class="num">¥<?= money($c['cost']) ?></td>
+                    <td class="num">¥<?= money($c['other']) ?></td>
                     <td class="num">¥<?= money($c['income']) ?></td>
                     <td class="num <?= $c['diff'] >= 0 ? 'hl' : 'danger-text' ?>"><?= $c['diff'] >= 0 ? '+' : '−' ?>¥<?= money(abs($c['diff'])) ?></td>
                     <td class="num"><?= $c['cost'] > 0 ? pct_text($c['cover']) . '%' : '—' ?></td>
@@ -172,9 +179,10 @@ page_start('加油、充电与保养', 'records', $car, $cars);
     </div>
     <div class="hint" style="margin-top:10px;line-height:1.8">
         近 <?= min(5, count($cycles)) ?> 个区间：油费合计 <b>¥<?= money(array_sum(array_column(array_slice($cycles, 0, 5), 'cost'))) ?></b>，
+        <?php $other5 = array_sum(array_column(array_slice($cycles, 0, 5), 'other')); if ($other5 > 0): ?>杂费 <b>¥<?= money($other5) ?></b>，<?php endif; ?>
         顺风车收入 <b>¥<?= money(array_sum(array_column(array_slice($cycles, 0, 5), 'income'))) ?></b>。
         <?php if ($allIncomes): ?>
-            全部 <?= count($cycles) ?> 个区间累计覆盖率 <b><?= $cycSum['cost'] > 0 ? pct_text($cycSum['ratio']) . '%' : '—' ?></b>。
+            全部 <?= count($cycles) ?> 个区间累计覆盖率 <b><?= $cycSum['cost'] > 0 ? pct_text($cycSum['ratio']) . '%' : '—' ?></b>（收入先扣掉保养、充电、其他费用等不计油耗的费用）。
         <?php else: ?>
             还没有收入记录，<a href="income.php?car=<?= $carId ?>">记一笔顺风车收入</a> 就能看出油钱有没有被覆盖。
         <?php endif; ?>
@@ -187,7 +195,7 @@ page_start('加油、充电与保养', 'records', $car, $cars);
     <div class="hint" style="line-height:1.8;font-size:12.5px">
         区间油耗按“满箱法”计算：<b>本次加满的油量 + 期间未加满的油量</b> ÷ 两次加满之间的行驶里程 × 100。
         标为“未加满”的记录会计入下一次加满的油耗，不单独出数。删除记录后所有区间会自动重算。<br>
-        标“保养”“停车&违章”的记录只占一行流水，<b>不计入加油量、油费、油耗和加油站统计</b>；保养的里程表读数仍会参与下次加油的里程校验。
+        标“保养”“其他费用”的记录只占一行流水，<b>不计入加油量、油费、油耗和加油站统计</b>；保养的里程表读数仍会参与下次加油的里程校验。
     </div>
 </div>
 <?php page_end(); ?>

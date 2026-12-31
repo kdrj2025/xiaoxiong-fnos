@@ -1,0 +1,9 @@
+# 小熊油耗 · Apache 目录保护（Nginx 主机请把 README 里的片段加到站点配置）
+<FilesMatch "\.(sql|sqlite|db|md|log|ini|sh|bak|example)$|^\.">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Deny from all
+  </IfModule>
+</FilesMatch>

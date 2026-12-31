@@ -43,6 +43,10 @@ $old = [
     'fuel_type' => $editing['fuel_type'] ?? $defFuel,
     'note'     => $editing['note'] ?? '',
 ];
+// 老记录里类型存的是旧称「停车&违章」，编辑时统一显示成「其他费用」
+if ($old['fuel_type'] === '停车&违章') {
+    $old['fuel_type'] = '其他费用';
+}
 
 $stations = recent_stations($carId, 6);
 $chargeStations = recent_charge_stations($carId, 6);
@@ -85,7 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $kind = $old['fuel_type'] === '保养' ? 'maintenance'
         : ($old['fuel_type'] === '充电' ? 'charge'
-            : ($old['fuel_type'] === '停车&违章' ? 'extra' : 'fuel'));
+            : (($old['fuel_type'] === '其他费用' || $old['fuel_type'] === '停车&违章') ? 'extra' : 'fuel'));
     $kindName = $kind === 'maintenance' ? '保养'
         : ($kind === 'charge' ? '充电'
             : ($kind === 'extra' ? extra_label([]) : '加油'));
@@ -114,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $discount = 0;
     if ($kind === 'extra') {
-        // 停车/违章：只记日期、地点（可选）和金额；里程、油量、单价都不参与
+        // 其他费用（停车费、高速通行费、违章罚款等）：只记日期、地点（可选）和金额；里程、油量、单价都不参与
         if ($amount < 0) {
             $errors[] = '金额不能是负数';
         } elseif ($amount <= 0) {
@@ -188,7 +192,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 里程表顺手校验（不改历史，只挡明显矛盾的输入）；停车/违章不记里程，跳过
+    // 里程表顺手校验（不改历史，只挡明显矛盾的输入）；其他费用不记里程，跳过
     if (!$errors && $kind !== 'extra') {
         $prev = record_prev_odo($carId, $date, $editId);
         if ($prev !== null && $odo < $prev) {
@@ -221,7 +225,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 : ($kind === 'charge'
                     ? '充电'
                     : ($kind === 'extra'
-                        ? '停车&违章'
+                        ? '其他费用'
                         : ($old['fuel_type'] === '' ? ($defFuel !== '' ? $defFuel : '92#汽油') : $old['fuel_type']))),
             'note'      => $old['note'],
         ];
@@ -261,15 +265,15 @@ page_start($formTitle, 'records', $car, $cars);
                 data-fuel="<?= h($editId ? '编辑加油记录' : '记一笔加油') ?>"
                 data-maint="<?= h($editId ? '编辑保养记录' : '记一笔保养') ?>"
                 data-charge="<?= h($editId ? '编辑充电记录' : '记一笔充电') ?>"
-                data-extra="<?= h($editId ? '编辑停车/违章记录' : '记一笔停车/违章') ?>"><?= h($formTitle) ?></h1>
+                data-extra="<?= h($editId ? '编辑其他费用记录' : '记一笔其他费用') ?>"><?= h($formTitle) ?></h1>
             <p><?= h($car['name']) ?><?= $car['model'] !== '' ? ' · ' . h($car['model']) : '' ?> · <span id="form-sub"
                 data-fuel="满箱法自动算油耗"
                 data-maint="保养只记录里程和花费，不计入油耗统计"
                 data-charge="充电只记录度数和花费，单独统计，不混进油耗"
-                data-extra="停车费、违章罚款单独记账，不计入油耗统计"><?= $isMaint
+                data-extra="停车费、高速通行费、违章罚款等单独记账，不计入油耗统计"><?= $isMaint
                     ? '保养只记录里程和花费，不计入油耗统计'
                     : ($isCharge ? '充电只记录度数和花费，单独统计，不混进油耗'
-                        : ($isExtra ? '停车费、违章罚款单独记账，不计入油耗统计' : '满箱法自动算油耗，数据只存在你的 NAS 上')) ?></span></p>
+                        : ($isExtra ? '停车费、高速通行费、违章罚款等单独记账，不计入油耗统计' : '满箱法自动算油耗，数据只存在你的 NAS 上')) ?></span></p>
         </div>
 
         <?php if ($errors): ?>
@@ -332,7 +336,7 @@ page_start($formTitle, 'records', $car, $cars);
                 <div class="field" id="f-field-amount">
                     <label for="f-amount" id="f-amount-label"><?= $isMaint ? '保养金额 <i>必填</i>' : ($isCharge ? '充电金额' : ($isExtra ? $kindWord . '金额 <i>必填</i>' : '加油金额')) ?></label>
                     <div class="input-wrap">
-                        <input type="number" class="with-unit" id="f-amount" name="amount" value="<?= h($old['amount']) ?>" step="0.01" min="0" inputmode="decimal" placeholder="<?= $isMaint ? '例如 机油机滤 380' : ($isCharge ? '也可以直接填总花费' : ($isExtra ? '例如 15 停车费 / 200 罚款' : '也可以直接填 200 / 300')) ?>">
+                        <input type="number" class="with-unit" id="f-amount" name="amount" value="<?= h($old['amount']) ?>" step="0.01" min="0" inputmode="decimal" placeholder="<?= $isMaint ? '例如 机油机滤 380' : ($isCharge ? '也可以直接填总花费' : ($isExtra ? '例如 15 停车费 / 30 高速费 / 200 罚款' : '也可以直接填 200 / 300')) ?>">
                         <span class="unit">元</span>
                     </div>
                 </div>
@@ -369,7 +373,7 @@ page_start($formTitle, 'records', $car, $cars);
                 <div class="field<?= $isMaint ? ' field-off' : '' ?>" id="f-field-station">
                     <label for="f-station" id="f-station-label"><?= $isCharge ? '充电站' : ($isExtra ? '地点 / 场所' : '加油站') ?></label>
                     <div class="station-row">
-                        <input type="text" id="f-station" name="station" value="<?= h($old['station']) ?>" maxlength="60" placeholder="<?= $isCharge ? '例如 特来电 · 城西广场' : ($isExtra ? '例如 万象城车库 / 人民路违停' : '例如 中石化 · 环城西路站') ?>">
+                        <input type="text" id="f-station" name="station" value="<?= h($old['station']) ?>" maxlength="60" placeholder="<?= $isCharge ? '例如 特来电 · 城西广场' : ($isExtra ? '例如 万象城车库 / 高速收费站 / 人民路违停' : '例如 中石化 · 环城西路站') ?>">
 
                     </div>
                     <div class="chips" id="station-chips" <?= ($stations && !$isCharge && !$isMaint && !$isExtra) ? '' : 'hidden' ?>>
@@ -392,14 +396,15 @@ page_start($formTitle, 'records', $car, $cars);
                     <label for="f-fuel" id="f-fuel-label"><?= ($isMaint || $isCharge || $isExtra) ? '记录类型' : '油品' ?></label>
                     <select id="f-fuel" name="fuel_type">
                         <?php
-                        $types = ['92#汽油', '95#汽油', '98#汽油', '0#柴油', '充电', '保养', '停车&违章'];
+                        $types = ['92#汽油', '95#汽油', '98#汽油', '0#柴油', '充电', '保养', '其他费用'];
                         if ($old['fuel_type'] !== '' && !in_array($old['fuel_type'], $types, true)) {
                             array_unshift($types, $old['fuel_type']);
                         }
                         $typeLabels = [
                             '保养' => '保养登记（不计入油耗）',
                             '充电' => '充电登记（不计入油耗）',
-                            '停车&违章' => '停车&违章登记（不计入油耗）',
+                            '其他费用' => '其他费用登记（不计入油耗）',
+                            '停车&违章' => '其他费用登记（不计入油耗）', // 兼容老记录的旧称
                         ];
                         foreach ($types as $t):
                             $label = $typeLabels[$t] ?? $t;
@@ -411,7 +416,7 @@ page_start($formTitle, 'records', $car, $cars);
 
                 <div class="field full">
                     <label for="f-note">备注</label>
-                    <textarea id="f-note" name="note" maxlength="200" placeholder="<?= $isMaint ? '保养项目、机油型号、下次保养里程…' : ($isCharge ? '充电桩功率、电量、优惠券…' : ($isExtra ? '停车位置、违章原因、罚单编号…' : '路况、加油站活动、油价变化…')) ?>"><?= h($old['note']) ?></textarea>
+                    <textarea id="f-note" name="note" maxlength="200" placeholder="<?= $isMaint ? '保养项目、机油型号、下次保养里程…' : ($isCharge ? '充电桩功率、电量、优惠券…' : ($isExtra ? '停车位置、高速通行、违章原因、罚单编号…' : '路况、加油站活动、油价变化…')) ?>"><?= h($old['note']) ?></textarea>
                 </div>
             </div>
 

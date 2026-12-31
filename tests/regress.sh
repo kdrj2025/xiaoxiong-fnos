@@ -34,14 +34,14 @@ for p in index.php records.php income.php stats.php cars.php export.php; do
     chk "$p 200" 200 "$(code -b "$JAR" "$B/$p")"
 done
 
-echo "== 停车&违章 登记 =="
+echo "== 其他费用 登记 =="
 TOK2=$(c -b "$JAR" -c "$JAR" "$B/record.php?car=1" | grep -oE 'name="csrf" value="[^"]+"' | sed -E 's/.*value="([^"]+)".*/\1/')
-chk "提交停车&违章 302" 302 "$(c -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' \
+chk "提交其他费用 302" 302 "$(c -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' \
     --data-urlencode "csrf=$TOK2" --data-urlencode "action=save" --data-urlencode "car=1" \
-    --data-urlencode "fuel_type=停车&违章" --data-urlencode "rdate=2026-12-21" --data-urlencode "rtime=18:30" \
+    --data-urlencode "fuel_type=其他费用" --data-urlencode "rdate=2026-12-21" --data-urlencode "rtime=18:30" \
     --data-urlencode "amount=15.00" --data-urlencode "station=小区门口" --data-urlencode "note=停车费" $B/record.php)"
-has "流水页显示停车&违章" "停车&违章" "$(c -b "$JAR" "$B/records.php?car=1")"
-has "CSV 含停车&违章" "停车&违章" "$(c -b "$JAR" "$B/export.php?car=1")"
+has "流水页显示其他费用" "其他费用" "$(c -b "$JAR" "$B/records.php?car=1")"
+has "CSV 含其他费用" "其他费用" "$(c -b "$JAR" "$B/export.php?car=1")"
 
 echo "== 安全拦截 =="
 for f in xiaoxiong.sqlite .env db.php~ index.php.bak config.phar data/xiaoxiong.sqlite; do

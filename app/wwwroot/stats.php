@@ -56,6 +56,8 @@ $evLite = (string)($car['fuel_type'] ?? '') === '充电' && (int)$stats['count']
 // 顺风车收入（与月份筛选无关，始终全量）
 $incomes = incomes_all($carId);
 $iStats = income_stats($incomes);
+$otherPaid = other_cost_total($records);   // 不计油耗的费用：保养、其他费用、充电
+$netIncome = (float)$iStats['total'] - $otherPaid;
 $cycles = fuel_cycles($records, $incomes);
 $cycSum = cycles_cover_summary($cycles);
 $inMonth = date('Y-m');
@@ -109,7 +111,7 @@ page_start('统计报表', 'stats', $car, $cars);
             </div>
             <div class="stat">
                 <span><?= icon('gauge') ?>油费覆盖率</span>
-                <b><?= (float)$stats['total_amount'] > 0 ? pct_text($iStats['total'] / (float)$stats['total_amount']) : '—' ?><em>%</em></b>
+                <b><?= (float)$stats['total_amount'] > 0 ? pct_text(max(0.0, $netIncome) / (float)$stats['total_amount']) : '—' ?><em>%</em></b>
             </div>
         </div>
         <?php if ($iStats['by_platform']): ?>
@@ -119,8 +121,9 @@ page_start('统计报表', 'stats', $car, $cars);
             <?= implode(' · ', $seg) ?>。
             <?php if ($cycles): ?>
                 <br>最近 <?= min(12, count($cycles)) ?> 个区间：油费 ¥<?= money(array_sum(array_column(array_slice($cycles, 0, 12), 'cost'))) ?>，
+                <?php $o12 = array_sum(array_column(array_slice($cycles, 0, 12), 'other')); if ($o12 > 0): ?>杂费 ¥<?= money($o12) ?>，<?php endif; ?>
                 收入 ¥<?= money(array_sum(array_column(array_slice($cycles, 0, 12), 'income'))) ?>，
-                整体覆盖率 <b><?= $cycSum['cost'] > 0 ? pct_text($cycSum['ratio']) . '%' : '—' ?></b>。
+                整体覆盖率 <b><?= $cycSum['cost'] > 0 ? pct_text($cycSum['ratio']) . '%' : '—' ?></b>（收入先扣不计油耗费用）。
             <?php endif; ?>
         </div>
         <?php endif; ?>

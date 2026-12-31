@@ -922,7 +922,7 @@ html[data-theme="dark"] .scale-track i::before {
 .logitem.is-charge .log-head .yuan { background: transparent; padding: 0; font-size: 14px; font-weight: 600; }
 .logitem.is-charge .log-cons small { color: var(--faint); }
 
-/* 停车&违章记录：中性灰徽标，右侧同样不计油耗 */
+/* 其他费用记录：中性灰徽标，右侧同样不计油耗 */
 .log-head .tag-extra {
     font-size: 11.5px;
     font-weight: 600;
@@ -1531,7 +1531,7 @@ body.dtp-open { overflow: hidden; }
     .log-sub .mi { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
     .log-sub .mi-sep { display: none; }
     .log-sub .opt { display: none; }
-    /* 保养 / 停车&违章没有里程单价，副行只剩地点备注，手机端也要保留 */
+    /* 保养 / 其他费用没有里程单价，副行只剩地点备注，手机端也要保留 */
     .is-maint .log-sub .opt,
     .is-extra .log-sub .opt { display: inline; }
 

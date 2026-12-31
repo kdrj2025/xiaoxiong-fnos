@@ -4,6 +4,7 @@ require __DIR__ . '/_lib/db.php';
 require __DIR__ . '/_lib/functions.php';
 require __DIR__ . '/_lib/auth.php';
 require __DIR__ . '/_lib/layout.php';
+db(); // 先连数据库：连接失败时在输出页头之前给出 500 错误页
 
 /** 只允许本站相对 php 地址，避免开放重定向 */
 function login_safe_next(string $n): string

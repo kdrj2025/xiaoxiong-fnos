@@ -5,3 +5,6 @@
 *.bak
 *~
 .DS_Store
+
+# 主机用的数据库配置（含密码），只放在主机上，不进仓库
+app/wwwroot/_lib/db-config.php
