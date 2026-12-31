@@ -12,7 +12,7 @@ if (!defined('APP_BOOT')) {
 date_default_timezone_set('Asia/Shanghai');
 
 define('APP_ROOT', realpath(__DIR__ . '/..'));
-define('APP_VERSION', '1.1.55');
+define('APP_VERSION', '1.1.56');
 
 /* ---------- 数据目录 ----------
  * SQLite 文件放在这里（默认站点同级 data/，NAS 上由 PHP_WEB_DATA_DIR 指到 appdata）。

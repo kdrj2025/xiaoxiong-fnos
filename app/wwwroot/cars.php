@@ -322,7 +322,7 @@ page_start('车辆管理', 'cars', $car, $cars);
 <div class="card form-card" style="margin-top:18px;max-width:none">
     <div class="form-head">
         <h1 style="font-size:18px">登录密码</h1>
-        <p>修改后需要用新密码重新登录；密码只保存在本机 SQLite 里。</p>
+        <p>修改后需要用新密码重新登录；登录页是 6 位数字键盘，密码必须是 6 位纯数字。</p>
     </div>
     <form method="post" action="cars.php" autocomplete="off">
         <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
@@ -334,12 +334,14 @@ page_start('车辆管理', 'cars', $car, $cars);
                 <input type="password" id="pw-old" name="old_password" required autocomplete="current-password">
             </div>
             <div class="field">
-                <label for="pw-new">新密码 <i>至少 6 位</i></label>
-                <input type="password" id="pw-new" name="new_password" required minlength="6" autocomplete="new-password">
+                <label for="pw-new">新密码 <i>6 位纯数字</i></label>
+                <input type="password" id="pw-new" name="new_password" required minlength="6" maxlength="6"
+                       inputmode="numeric" pattern="\d{6}" title="请输入 6 位纯数字" placeholder="6 位数字" autocomplete="new-password">
             </div>
             <div class="field">
                 <label for="pw-confirm">确认新密码</label>
-                <input type="password" id="pw-confirm" name="confirm_password" required minlength="6" autocomplete="new-password">
+                <input type="password" id="pw-confirm" name="confirm_password" required minlength="6" maxlength="6"
+                       inputmode="numeric" pattern="\d{6}" title="请输入 6 位纯数字" placeholder="再输入一次" autocomplete="new-password">
             </div>
         </div>
         <div class="form-actions">

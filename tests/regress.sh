@@ -25,9 +25,15 @@ chk "登录页 200" 200 "$(code $B/login.php)"
 chk "未登录首页跳登录" 302 "$(code $B/index.php)"
 chk "未登录流水跳登录" 302 "$(code $B/records.php)"
 
-TOK=$(c -c "$JAR" "$B/login.php" | grep -oE 'name="csrf" value="[^"]+"' | sed -E 's/.*value="([^"]+)".*/\1/')
+LOGIN_HTML=$(c -c "$JAR" "$B/login.php")
+TOK=$(printf '%s' "$LOGIN_HTML" | grep -oE 'name="csrf" value="[^"]+"' | head -n1 | sed -E 's/.*value="([^"]+)".*/\1/')
+has "登录页含数字键盘" 'id="keypad"' "$LOGIN_HTML"
+has "登录页含 6 个密码点" 'id="pinDots"' "$LOGIN_HTML"
+has "新装默认密码就是 6 位数字（无原密码入口）" 'id="btnEnter"' "$LOGIN_HTML"
+if printf '%s' "$LOGIN_HTML" | grep -q 'id="btnLegacy"'; then fail=$((fail+1)); echo "FAIL 新装登录页不应出现原密码入口"; else pass=$((pass+1)); echo "PASS 新装登录页不出现原密码入口"; fi
 has "错误密码被拒" "密码不正确" "$(c -b "$JAR" -c "$JAR" -d "csrf=$TOK" -d "password=bad" -d "next=index.php" $B/login.php)"
-chk "正确密码登录 302" 302 "$(c -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' -d "csrf=$TOK" -d "password=admin123" -d "next=index.php" $B/login.php)"
+has "不足 6 位被拒" "密码不正确" "$(c -b "$JAR" -c "$JAR" -d "csrf=$TOK" -d "password=12345" -d "next=index.php" $B/login.php)"
+chk "正确密码登录 302" 302 "$(c -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' -d "csrf=$TOK" -d "password=123456" -d "next=index.php" $B/login.php)"
 
 echo "== 登录后页面 =="
 for p in index.php records.php income.php stats.php cars.php export.php; do
@@ -49,6 +55,16 @@ for f in xiaoxiong.sqlite .env db.php~ index.php.bak config.phar data/xiaoxiong.
 done
 chk "DELETE 405" 405 "$(code -X DELETE $B/index.php)"
 chk "PUT 405" 405 "$(code -X PUT $B/index.php)"
+
+echo "== 改密码（6 位纯数字） =="
+CTOK=$(c -b "$JAR" -c "$JAR" "$B/cars.php" | grep -oE 'name="csrf" value="[^"]+"' | head -n1 | sed -E 's/.*value="([^"]+)".*/\1/')
+has "非数字新密码被拒" "6 位纯数字" "$(c -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CTOK" --data-urlencode "action=password" --data-urlencode "old_password=123456" --data-urlencode "new_password=abcdef" --data-urlencode "confirm_password=abcdef" $B/cars.php)"
+chk "改成 654321 成功跳登录" 302 "$(c -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$CTOK" --data-urlencode "action=password" --data-urlencode "old_password=123456" --data-urlencode "new_password=654321" --data-urlencode "confirm_password=654321" $B/cars.php)"
+J2="$T/cookies2.txt"
+TOK3=$(c -c "$J2" "$B/login.php?pw=1" | grep -oE 'name="csrf" value="[^"]+"' | head -n1 | sed -E 's/.*value="([^"]+)".*/\1/')
+has "改密后旧密码失效" "密码不正确" "$(c -b "$J2" -c "$J2" -d "csrf=$TOK3" -d "password=123456" -d "next=index.php" $B/login.php)"
+chk "改密后新密码登录 302" 302 "$(c -b "$J2" -c "$J2" -o /dev/null -w '%{http_code}' -d "csrf=$TOK3" -d "password=654321" -d "next=index.php" $B/login.php)"
+chk "改密后首页可访问 200" 200 "$(code -b "$J2" "$B/index.php")"
 
 echo "== 服务端错误日志 =="
 if grep -qiE "Fatal error|Parse error|Uncaught" "$T/server.log"; then
